@@ -59,14 +59,20 @@ function renderGlancePanel(container: HTMLElement): void {
         <button data-w="375px" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">375</button>
       </div>
     </div>
-    <div class="flex-1 overflow-auto flex items-center justify-center p-2 bg-black/20">
-      <iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>
-    </div>
+    <div id="gl-p-scroll-host" class="flex-1 min-h-0 bg-black/20"></div>
   `;
 
   container.appendChild(root);
 
-  const iframe = root.querySelector('#cs-glance-iframe') as HTMLIFrameElement;
+  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const scrollCtrl = cs.ui.renderScrollArea(root.querySelector('#gl-p-scroll-host') as HTMLElement, {
+    orientation: 'both',
+    className: 'h-full p-2'
+  });
+  scrollCtrl.contentEl.className = 'h-full flex items-center justify-center';
+  scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
+
+  const iframe = scrollCtrl.contentEl.querySelector('#cs-glance-iframe') as HTMLIFrameElement;
   const urlInput = root.querySelector('#gl-p-url') as HTMLInputElement;
 
   urlInput.addEventListener('keydown', (e) => {
