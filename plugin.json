@@ -1,31 +1,78 @@
 {
-  "id": "my-plugin",
-  "name": "My Custom Plugin",
+  "id": "glance",
+  "name": "Glance Studio",
   "version": "1.0.0",
-  "description": "Custom extension for Config Studio built with official plugin template",
-  "author": "Author Name <author@example.com>",
-  "license": "MIT",
-  "icon": "puzzle",
+  "description": "Среда разработки дашбордов Glance: Split Preview, каталог Community Widgets с diff, $include навигация и линтер, автозакладки Alt+B, синхронизация с Traefik (batchRead/SFTP) и нативное обновление Baremetal/Docker",
+  "author": "Config Studio Team",
+  "homepage": "https://github.com/config-studio/config-studio-glance",
+  "icon": "layout-dashboard",
   "entry": "main.js",
   "css": "style.css",
   "styles": ["style.css"],
   "permissions": [
+    "ui.panels",
+    "ui.splitWebview",
+    "toolbar",
+    "contextmenu",
     "fs.read",
     "fs.write",
-    "ui.panels",
-    "toolbar",
-    "contextmenu"
+    "terminal.exec",
+    "remote.exec",
+    "secrets.access",
+    "network"
   ],
+  "fileMatches": [
+    "glance.yml",
+    "glance.yaml",
+    "widgets/*.yml",
+    "widgets/*.yaml"
+  ],
+  "optionalDependencies": {
+    "servers": ">=1.0.0"
+  },
   "locales": {
     "ru": {
-      "name": "Мой плагин",
-      "description": "Пользовательское расширение для Config Studio"
+      "name": "Glance Studio",
+      "description": "Среда дашбордов Glance: Split Preview, каталог Community Widgets с diff, $include, закладки Alt+B и Traefik sync"
     },
     "en": {
-      "name": "My Custom Plugin",
-      "description": "Custom extension for Config Studio"
+      "name": "Glance Studio",
+      "description": "Glance Dashboard Studio: Split Preview, Community Widgets diff catalog, $include linter, Alt+B bookmarks, and Traefik sync"
     }
   },
-  "minAppVersion": "2.3.6",
-  "tags": ["template", "custom"]
+  "settings": [
+    {
+      "id": "glanceUrl",
+      "label": "URL предпросмотра Glance",
+      "description": "Адрес запущенного инстанса Glance для Split Preview",
+      "type": "string",
+      "default": "http://localhost:8080"
+    },
+    {
+      "id": "traefikHost",
+      "label": "IP / Hostname сервера Traefik",
+      "description": "Отдельный IP или домен узла Traefik для импорта маршрутов в закладки Glance",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "id": "installMode",
+      "label": "Режим установки Glance",
+      "type": "select",
+      "default": "baremetal",
+      "options": [
+        { "label": "Baremetal (/opt/glance/glance + systemd)", "value": "baremetal" },
+        { "label": "Docker Compose", "value": "docker" }
+      ]
+    }
+  ],
+  "actionToolbar": {
+    "primaryAction": "preview",
+    "targets": [
+      { "id": "preview", "label": "Glance Preview" },
+      { "id": "widgets", "label": "Community Widgets" },
+      { "id": "bookmark", "label": "Добавить закладку (Alt+B)" }
+    ]
+  },
+  "minAppVersion": "2.3.6"
 }

@@ -1,0 +1,8 @@
+{
+  "preview": "Glance Preview",
+  "widgets": "Виджеты (Diff)",
+  "bookmark": "Закладка (Alt+B)",
+  "traefik_sync": "Синк Traefik",
+  "updater": "Обновить Glance",
+  "extract_include": "Вынести в widgets/*.yml"
+}
