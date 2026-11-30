@@ -1,7 +1,7 @@
 {
   "id": "glance",
   "name": "Glance Studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Среда разработки дашбордов Glance: Split Preview, каталог Community Widgets с diff, $include навигация и линтер, автозакладки Alt+B, синхронизация с Traefik (batchRead/SFTP) и нативное обновление Baremetal/Docker",
   "author": "Config Studio Team",
   "homepage": "https://github.com/config-studio/config-studio-glance",

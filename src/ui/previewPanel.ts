@@ -67,9 +67,16 @@ function renderGlancePanel(container: HTMLElement): void {
   const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
   const scrollCtrl = cs.ui.renderScrollArea(root.querySelector('#gl-p-scroll-host') as HTMLElement, {
     orientation: 'both',
-    className: 'h-full p-2'
+    fillHeight: true,
+    className: 'h-full p-2',
+    contentClassName: 'h-full flex items-center justify-center'
   });
   scrollCtrl.contentEl.className = 'h-full flex items-center justify-center';
+  scrollCtrl.contentEl.style.height = '100%';
+  requestAnimationFrame(() => {
+    if (scrollCtrl.contentEl.parentElement) scrollCtrl.contentEl.parentElement.style.height = '100%';
+    if (scrollCtrl.contentEl.parentElement?.parentElement) scrollCtrl.contentEl.parentElement.parentElement.style.height = '100%';
+  });
   scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
 
   const iframe = scrollCtrl.contentEl.querySelector('#cs-glance-iframe') as HTMLIFrameElement;
