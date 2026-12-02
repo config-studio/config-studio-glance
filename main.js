@@ -642,31 +642,70 @@ ${includeLine}
         className: "pr-1"
       });
       controllers.push(listScroll);
-      listScroll.contentEl.className = "space-y-2";
+      listScroll.contentEl.className = "space-y-3";
       listScroll.contentEl.innerHTML = `
       <div class="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold">\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438 \u043F\u043E\u043F\u0443\u043B\u044F\u0440\u043D\u044B\u0435 \u0448\u0430\u0431\u043B\u043E\u043D\u044B</div>
-      ${COMMUNITY_WIDGETS.map((w) => `
-        <button data-pick-local="${w.id}" class="w-full text-left p-2.5 rounded-xl border transition cursor-pointer ${selectedTemplate?.id === w.id ? "border-accent bg-accent/10" : "border-base-border bg-base hover:bg-base-surface-hover"}">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-[var(--text-primary)]">${escapeHtml(w.name)}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-base-surface border border-base-border">${escapeHtml(w.category)}</span>
-          </div>
-          <p class="text-[11px] text-[var(--text-muted)] mt-1">${escapeHtml(w.description)}</p>
-        </button>
-      `).join("")}
-
+      <div id="gl-local-list-host"></div>
       ${githubList.length > 0 ? `
-        <div class="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold pt-2">GitHub community-widgets (${githubList.length})</div>
-        <div class="space-y-1">
-          ${githubList.map((g) => `
-            <button data-pick-gh="${escapeHtml(g.name)}" class="w-full text-left px-2.5 py-1.5 rounded-lg border border-base-border hover:border-accent text-xs flex items-center justify-between cursor-pointer">
-              <span class="font-mono">${escapeHtml(g.name)}</span>
-              <span class="text-[10px] text-accent">Diff \u2192</span>
-            </button>
-          `).join("")}
-        </div>
+        <div class="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold pt-1">GitHub community-widgets (${githubList.length})</div>
+        <div id="gl-gh-list-host"></div>
       ` : ""}
     `;
+      const localListHost = listScroll.contentEl.querySelector("#gl-local-list-host");
+      if (localListHost) {
+        controllers.push(
+          cs.ui.renderList(localListHost, {
+            variant: "cards",
+            dense: true,
+            items: COMMUNITY_WIDGETS.map((w) => ({
+              id: w.id,
+              interactive: true,
+              active: selectedTemplate?.id === w.id,
+              title: w.name,
+              badges: [{ text: w.category, variant: "neutral", size: "xs" }],
+              subtitle: w.description,
+              onClick: () => {
+                selectedTemplate = w;
+                render();
+              }
+            }))
+          })
+        );
+      }
+      const ghListHost = listScroll.contentEl.querySelector("#gl-gh-list-host");
+      if (ghListHost && githubList.length > 0) {
+        controllers.push(
+          cs.ui.renderList(ghListHost, {
+            variant: "rows",
+            dense: true,
+            items: githubList.map((g) => ({
+              id: g.name,
+              interactive: true,
+              titleHtml: `<span class="font-mono">${escapeHtml(g.name)}</span>`,
+              badges: [{ text: "Diff \u2192", variant: "accent", size: "xs" }],
+              onClick: async () => {
+                githubStatus = `\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 ${g.name} \u0438\u0437 GitHub...`;
+                render();
+                try {
+                  const fetched = await fetchGitHubWidgetYaml(g.name);
+                  selectedTemplate = {
+                    id: g.name.toLowerCase().replace(/[^a-z0-9_-]/g, "-"),
+                    name: g.name,
+                    category: "GitHub Community",
+                    description: `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E \u0438\u0437 ${fetched.rawUrl}`,
+                    yaml: fetched.content,
+                    sourcePath: fetched.rawUrl
+                  };
+                  githubStatus = `\u0413\u043E\u0442\u043E\u0432 diff \u0434\u043B\u044F ${g.name}`;
+                } catch (err) {
+                  githubStatus = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C ${g.name}: ${err.message || err}`;
+                }
+                render();
+              }
+            }))
+          })
+        );
+      }
       const diffHost = body.querySelector("#gl-diff-scroll-host");
       if (diffHost && selectedTemplate) {
         const diffScroll = cs.ui.renderScrollArea(diffHost, {
@@ -691,35 +730,6 @@ ${includeLine}
           githubStatus = `\u041E\u0448\u0438\u0431\u043A\u0430 GitHub API: ${err.message || err}`;
         }
         render();
-      });
-      listScroll.contentEl.querySelectorAll("[data-pick-local]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-pick-local");
-          selectedTemplate = COMMUNITY_WIDGETS.find((w) => w.id === id) || null;
-          render();
-        });
-      });
-      listScroll.contentEl.querySelectorAll("[data-pick-gh]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const name = btn.getAttribute("data-pick-gh") || "";
-          githubStatus = `\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 ${name} \u0438\u0437 GitHub...`;
-          render();
-          try {
-            const fetched = await fetchGitHubWidgetYaml(name);
-            selectedTemplate = {
-              id: name.toLowerCase().replace(/[^a-z0-9_-]/g, "-"),
-              name,
-              category: "GitHub Community",
-              description: `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E \u0438\u0437 ${fetched.rawUrl}`,
-              yaml: fetched.content,
-              sourcePath: fetched.rawUrl
-            };
-            githubStatus = `\u0413\u043E\u0442\u043E\u0432 diff \u0434\u043B\u044F ${name}`;
-          } catch (err) {
-            githubStatus = `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C ${name}: ${err.message || err}`;
-          }
-          render();
-        });
       });
       body.querySelector("#gl-install-widget")?.addEventListener("click", async () => {
         if (!selectedTemplate) return;
@@ -850,32 +860,29 @@ ${includeLine}
       );
       const bmListHost = body.querySelector("#gl-bm-list-host");
       if (bmListHost && allItems.length > 0) {
-        const bmScroll = cs.ui.renderScrollArea(bmListHost, {
-          orientation: "vertical",
-          maxHeight: "180px"
-        });
-        controllers.push(bmScroll);
-        bmScroll.contentEl.className = "space-y-1";
-        bmScroll.contentEl.innerHTML = allItems.map((b, idx) => `
-        <div class="flex items-center justify-between p-2 rounded-lg border border-base-border bg-base">
-          <div class="min-w-0 pr-2">
-            <div class="font-semibold text-[var(--text-primary)] truncate">${escapeHtml(b.title)}</div>
-            <div class="text-[11px] font-mono text-accent truncate">${escapeHtml(b.url)} <span class="text-[var(--text-muted)]">(${escapeHtml(b.source)})</span></div>
-          </div>
-          <button data-add-idx="${idx}" class="px-2.5 py-1 rounded bg-base-surface hover:bg-accent hover:text-slate-950 border border-base-border font-semibold shrink-0 cursor-pointer">
-            + \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C
-          </button>
-        </div>
-      `).join("");
-        bmScroll.contentEl.querySelectorAll("[data-add-idx]").forEach((btn) => {
-          btn.addEventListener("click", async () => {
-            const idx = Number(btn.getAttribute("data-add-idx"));
-            const item = allItems[idx];
-            if (item) {
-              await addBookmark(item.title, item.url, "\u0421\u0435\u0440\u0432\u0438\u0441\u044B");
-            }
-          });
-        });
+        controllers.push(
+          cs.ui.renderList(bmListHost, {
+            variant: "cards",
+            dense: true,
+            scrollable: true,
+            maxHeight: "180px",
+            items: allItems.map((b, idx) => ({
+              id: `${idx}:${b.url}`,
+              title: b.title,
+              subtitleHtml: `<span class="font-mono text-accent">${escapeHtml(b.url)}</span> <span class="text-[var(--text-muted)]">(${escapeHtml(b.source)})</span>`,
+              actions: [
+                {
+                  label: "+ \u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C",
+                  variant: "secondary",
+                  size: "xs",
+                  onClick: async () => {
+                    await addBookmark(b.title, b.url, "\u0421\u0435\u0440\u0432\u0438\u0441\u044B");
+                  }
+                }
+              ]
+            }))
+          })
+        );
       }
       body.querySelector("#gl-tr-scan")?.addEventListener("click", async () => {
         traefikIpInput = body.querySelector("#gl-tr-ip")?.value.trim() || "";
