@@ -1,6 +1,6 @@
 {
   "name": "config-studio-glance",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Glance Dashboard & Smart Bookmarks Studio for Config Studio",
   "main": "main.js",
   "scripts": {

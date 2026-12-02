@@ -88,7 +88,23 @@ async function extractSelectionToInclude(): Promise<void> {
   }
 
   const blockText = model.getValueInRange(selection);
-  const name = window.prompt('Имя файла виджета (без .yml):', 'custom-widget')?.trim();
+  const promptMessage = 'Имя файла виджета (без .yml):';
+  const rawName = typeof cs.ui?.prompt === 'function'
+    ? await cs.ui.prompt({
+        title: 'Вынести виджет в файл',
+        label: promptMessage,
+        defaultValue: 'custom-widget',
+        placeholder: 'custom-widget',
+        required: true,
+        requiredMessage: 'Введите имя файла',
+        confirmText: 'Вынести',
+        cancelText: 'Отмена',
+        validate: (val: string) => /^[a-z0-9_-]+$/i.test(val.trim())
+          ? null
+          : 'Допустимы только латинские буквы, цифры, - и _'
+      })
+    : window.prompt(promptMessage, 'custom-widget');
+  const name = rawName?.trim();
   if (!name) return;
 
   const safeName = name.toLowerCase().replace(/[^a-z0-9_-]/g, '-');

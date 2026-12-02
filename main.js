@@ -584,6 +584,7 @@ ${includeLine}
     let selectedTemplate = COMMUNITY_WIDGETS[0];
     let githubList = [];
     let githubStatus = "\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C GitHub\xBB \u0434\u043B\u044F \u0441\u0432\u0435\u0440\u043A\u0438 \u0441 community-widgets";
+    const secretValues = /* @__PURE__ */ new Map();
     const render = () => {
       cleanup();
       const targetRelPath = selectedTemplate ? `widgets/${selectedTemplate.id}.yml` : "";
@@ -594,9 +595,7 @@ ${includeLine}
       body.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-border">
         <span class="text-[11px] text-[var(--text-muted)]">${escapeHtml(githubStatus)}</span>
-        <button id="gl-sync-gh" class="px-3 py-1.5 rounded-lg bg-base-surface hover:bg-base-surface-hover border border-base-border text-[var(--text-primary)] font-medium cursor-pointer">
-          \u{1F504} \u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441 GitHub (community-widgets)
-        </button>
+        <div id="gl-sync-gh-host"></div>
       </div>
 
       <div class="flex flex-col md:flex-row gap-4">
@@ -607,9 +606,7 @@ ${includeLine}
             <div class="p-3 rounded-xl border border-base-border bg-base">
               <div class="flex items-center justify-between mb-2">
                 <span class="font-bold text-[var(--text-primary)]">Diff \u0434\u043B\u044F <code class="text-accent">${escapeHtml(targetRelPath)}</code></span>
-                <span class="text-[10px] px-2 py-0.5 rounded ${existingText ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"}">
-                  ${existingText ? "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0435\u0433\u043E \u0444\u0430\u0439\u043B\u0430" : "\u041D\u043E\u0432\u044B\u0439 \u0444\u0430\u0439\u043B ($include)"}
-                </span>
+                <div id="gl-diff-badge-host"></div>
               </div>
               <div id="gl-diff-scroll-host"></div>
             </div>
@@ -617,20 +614,12 @@ ${includeLine}
             ${selectedTemplate.secrets && selectedTemplate.secrets.length > 0 ? `
               <div class="p-3 rounded-xl border border-base-border bg-base space-y-2">
                 <div class="font-semibold text-[var(--text-primary)]">\u{1F510} \u0421\u0435\u043A\u0440\u0435\u0442\u044B (\u0441\u043E\u0445\u0440\u0430\u043D\u044F\u044E\u0442\u0441\u044F \u0432 Core Vault + \u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0439 .env)</div>
-                ${selectedTemplate.secrets.map((s) => `
-                  <div class="flex items-center gap-2">
-                    <label class="w-48 font-mono text-[11px] text-accent truncate" title="${escapeHtml(s.label)}">\${${escapeHtml(s.envVar)}}</label>
-                    <input data-secret-env="${escapeHtml(s.envVar)}" type="password" placeholder="${escapeHtml(s.placeholder)} (\u043E\u043F\u0446\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u043E)"
-                      class="flex-1 px-2.5 py-1 rounded bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-                  </div>
-                `).join("")}
+                <div id="gl-secrets-host" class="space-y-2"></div>
               </div>
             ` : ""}
 
             <div class="flex items-center justify-end gap-2">
-              <button id="gl-install-widget" class="px-4 py-2 rounded-xl bg-accent text-slate-950 font-bold cursor-pointer hover:opacity-90">
-                ${existingText ? "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C Diff \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C" : "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0432 widgets/ \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C $include"}
-              </button>
+              <div id="gl-install-widget-host"></div>
             </div>
           ` : ""}
         </div>
@@ -720,57 +709,104 @@ ${includeLine}
           return `<div class="${cls}">${escapeHtml(prefix + d.text)}</div>`;
         }).join("")}</pre>`;
       }
-      body.querySelector("#gl-sync-gh")?.addEventListener("click", async () => {
-        githubStatus = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043E\u0432 \u0438\u0437 GitHub...";
-        render();
-        try {
-          githubList = await fetchGitHubCommunityWidgets();
-          githubStatus = `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E ${githubList.length} \u0432\u0438\u0434\u0436\u0435\u0442\u043E\u0432 \u0438\u0437 glanceapp/community-widgets`;
-        } catch (err) {
-          githubStatus = `\u041E\u0448\u0438\u0431\u043A\u0430 GitHub API: ${err.message || err}`;
-        }
-        render();
-      });
-      body.querySelector("#gl-install-widget")?.addEventListener("click", async () => {
-        if (!selectedTemplate) return;
-        const relPath = `widgets/${selectedTemplate.id}.yml`;
-        const envEntries = [];
-        const secretInputs = body.querySelectorAll("[data-secret-env]");
-        for (const input of Array.from(secretInputs)) {
-          const envVar = input.getAttribute("data-secret-env") || "";
-          const val = input.value.trim();
-          if (envVar && val) {
-            envEntries.push(`${envVar}=${val}`);
-            try {
-              if (cs.secrets?.set) {
-                await cs.secrets.set({
-                  id: `glance_${envVar.toLowerCase()}`,
-                  label: `Glance: ${envVar}`,
-                  category: "env",
-                  value: val
-                });
+      const diffBadgeHost = body.querySelector("#gl-diff-badge-host");
+      if (diffBadgeHost && selectedTemplate) {
+        controllers.push(
+          cs.ui.renderStatusBadge(diffBadgeHost, {
+            text: existingText ? "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0435\u0433\u043E \u0444\u0430\u0439\u043B\u0430" : "\u041D\u043E\u0432\u044B\u0439 \u0444\u0430\u0439\u043B ($include)",
+            status: existingText ? "warning" : "success",
+            size: "xs"
+          })
+        );
+      }
+      const secretsHost = body.querySelector("#gl-secrets-host");
+      if (secretsHost && selectedTemplate?.secrets?.length) {
+        for (const s of selectedTemplate.secrets) {
+          const row = document.createElement("div");
+          secretsHost.appendChild(row);
+          controllers.push(
+            cs.ui.renderInput(row, {
+              label: `\${${s.envVar}} \u2014 ${s.label}`,
+              type: "password",
+              peekable: true,
+              value: secretValues.get(s.envVar) || "",
+              placeholder: `${s.placeholder} (\u043E\u043F\u0446\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u043E)`,
+              onChange: (val) => {
+                secretValues.set(s.envVar, val);
               }
-            } catch (_) {
+            })
+          );
+        }
+      }
+      const syncGhHost = body.querySelector("#gl-sync-gh-host");
+      if (syncGhHost) {
+        controllers.push(
+          cs.ui.renderButton(syncGhHost, {
+            label: "\u{1F504} \u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441 GitHub (community-widgets)",
+            variant: "secondary",
+            size: "sm",
+            onClick: async () => {
+              githubStatus = "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043E\u0432 \u0438\u0437 GitHub...";
+              render();
+              try {
+                githubList = await fetchGitHubCommunityWidgets();
+                githubStatus = `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E ${githubList.length} \u0432\u0438\u0434\u0436\u0435\u0442\u043E\u0432 \u0438\u0437 glanceapp/community-widgets`;
+              } catch (err) {
+                githubStatus = `\u041E\u0448\u0438\u0431\u043A\u0430 GitHub API: ${err.message || err}`;
+              }
+              render();
             }
-          }
-        }
-        try {
-          await cs.createFile(relPath, selectedTemplate.yaml);
-          if (envEntries.length > 0) {
-            const prevEnv = localFiles[".env"] || "";
-            await cs.createFile(".env", (prevEnv ? prevEnv.trimEnd() + "\n" : "") + envEntries.join("\n") + "\n");
-          }
-          const glancePath = localFiles["glance.yml"] !== void 0 ? "glance.yml" : localFiles["glance.yaml"] !== void 0 ? "glance.yaml" : "glance.yml";
-          const currentGlance = localFiles[glancePath] || "";
-          const updatedGlance = injectIncludeIntoGlanceYaml(currentGlance, relPath);
-          await cs.createFile(glancePath, updatedGlance);
-          await cs.refreshFiles?.();
-          cs.showNotification?.(`\u0412\u0438\u0434\u0436\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D \u0447\u0435\u0440\u0435\u0437 $include: ${relPath}`, "success");
-          modal.close();
-        } catch (err) {
-          cs.showNotification?.(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0438 \u0432\u0438\u0434\u0436\u0435\u0442\u0430: ${err.message || err}`, "error");
-        }
-      });
+          })
+        );
+      }
+      const installHost = body.querySelector("#gl-install-widget-host");
+      if (installHost) {
+        controllers.push(
+          cs.ui.renderButton(installHost, {
+            label: existingText ? "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C Diff \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C" : "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0432 widgets/ \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C $include",
+            variant: "primary",
+            size: "sm",
+            onClick: async () => {
+              if (!selectedTemplate) return;
+              const relPath = `widgets/${selectedTemplate.id}.yml`;
+              const envEntries = [];
+              for (const s of selectedTemplate.secrets || []) {
+                const val = (secretValues.get(s.envVar) || "").trim();
+                if (s.envVar && val) {
+                  envEntries.push(`${s.envVar}=${val}`);
+                  try {
+                    if (cs.secrets?.set) {
+                      await cs.secrets.set({
+                        id: `glance_${s.envVar.toLowerCase()}`,
+                        label: `Glance: ${s.envVar}`,
+                        category: "env",
+                        value: val
+                      });
+                    }
+                  } catch (_) {
+                  }
+                }
+              }
+              try {
+                await cs.createFile(relPath, selectedTemplate.yaml);
+                if (envEntries.length > 0) {
+                  const prevEnv = localFiles[".env"] || "";
+                  await cs.createFile(".env", (prevEnv ? prevEnv.trimEnd() + "\n" : "") + envEntries.join("\n") + "\n");
+                }
+                const glancePath = localFiles["glance.yml"] !== void 0 ? "glance.yml" : localFiles["glance.yaml"] !== void 0 ? "glance.yaml" : "glance.yml";
+                const currentGlance = localFiles[glancePath] || "";
+                const updatedGlance = injectIncludeIntoGlanceYaml(currentGlance, relPath);
+                await cs.createFile(glancePath, updatedGlance);
+                await cs.refreshFiles?.();
+                cs.showNotification?.(`\u0412\u0438\u0434\u0436\u0435\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D \u0447\u0435\u0440\u0435\u0437 $include: ${relPath}`, "success");
+                modal.close();
+              } catch (err) {
+                cs.showNotification?.(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0438 \u0432\u0438\u0434\u0436\u0435\u0442\u0430: ${err.message || err}`, "error");
+              }
+            }
+          })
+        );
+      }
     };
     render();
   }
@@ -797,6 +833,9 @@ ${includeLine}
     let traefikBookmarks = [];
     let traefikIpInput = settings.traefikHost || "";
     let statusText = "";
+    let bmTitle = detected[0]?.title || "";
+    let bmUrl = detected[0]?.url || "http://";
+    let bmGroup = "\u0421\u0435\u0440\u0432\u0438\u0441\u044B";
     const render = () => {
       cleanup();
       const allItems = [...detected, ...traefikBookmarks];
@@ -806,13 +845,10 @@ ${includeLine}
       body.innerHTML = `
       <div class="p-3.5 rounded-xl border border-base-border bg-base space-y-2.5">
         <div class="font-bold text-[var(--text-primary)]">1. \u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0441 Traefik (batchRead / \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0439 IP)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
           <div id="gl-tr-source-host"></div>
-          <input id="gl-tr-ip" type="text" value="${escapeHtml(traefikIpInput)}" placeholder="IP / \u0434\u043E\u043C\u0435\u043D Traefik (\u043E\u043F\u0446\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u043E)"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <button id="gl-tr-scan" class="px-3 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">
-            \u0421\u0447\u0438\u0442\u0430\u0442\u044C ser-*.yml
-          </button>
+          <div id="gl-tr-ip-host"></div>
+          <div id="gl-tr-scan-host"></div>
         </div>
         ${statusText ? `<div class="text-[11px] text-accent">${escapeHtml(statusText)}</div>` : ""}
       </div>
@@ -827,15 +863,12 @@ ${includeLine}
       <div class="p-3.5 rounded-xl border border-base-border bg-base space-y-2">
         <div class="font-bold text-[var(--text-primary)]">2. \u0420\u0443\u0447\u043D\u043E\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438</div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input id="gl-bm-title" type="text" placeholder="\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 (\u043D\u0430\u043F\u0440. Grafana)" value="${escapeHtml(detected[0]?.title || "")}"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <input id="gl-bm-url" type="text" placeholder="https://..." value="${escapeHtml(detected[0]?.url || "http://")}"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <input id="gl-bm-group" type="text" placeholder="\u0413\u0440\u0443\u043F\u043F\u0430 (\u0421\u0435\u0440\u0432\u0438\u0441\u044B)" value="\u0421\u0435\u0440\u0432\u0438\u0441\u044B"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
+          <div id="gl-bm-title-host"></div>
+          <div id="gl-bm-url-host"></div>
+          <div id="gl-bm-group-host"></div>
         </div>
         <div class="flex justify-end">
-          <button id="gl-bm-save" class="px-4 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432 glance.yml</button>
+          <div id="gl-bm-save-host"></div>
         </div>
       </div>
     `;
@@ -884,35 +917,54 @@ ${includeLine}
           })
         );
       }
-      body.querySelector("#gl-tr-scan")?.addEventListener("click", async () => {
-        traefikIpInput = body.querySelector("#gl-tr-ip")?.value.trim() || "";
-        statusText = "\u0427\u0442\u0435\u043D\u0438\u0435 \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u043E\u0432 Traefik...";
-        render();
-        try {
-          let filesMap = {};
-          if (traefikSource === "local") {
-            const res = await cs.fs.batchRead({ patterns: ["**/ser-*.yml", "**/ser-*.yaml", "/etc/traefik/rules/ser-*.yml"] });
-            filesMap = res?.files || {};
-          } else {
-            const host = cs.ssh.get(traefikSource);
-            const res = await cs.sftpBatchRead({
-              host: host.host,
-              port: host.port,
-              user: host.user,
-              authType: host.authType,
-              identityId: host.identityId,
-              baseDir: "/etc/traefik/rules",
-              patterns: ["ser-*.yml", "ser-*.yaml"]
-            });
-            filesMap = res?.files || {};
-          }
-          traefikBookmarks = parseTraefikBookmarks(filesMap, traefikIpInput);
-          statusText = `\u0421\u0447\u0438\u0442\u0430\u043D\u043E \u0444\u0430\u0439\u043B\u043E\u0432: ${Object.keys(filesMap).length}, \u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u043E\u0432: ${traefikBookmarks.length}`;
-        } catch (err) {
-          statusText = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0447\u0442\u0435\u043D\u0438\u044F Traefik: ${err.message || err}`;
+      const ipHost = body.querySelector("#gl-tr-ip-host");
+      const ipCtrl = ipHost ? cs.ui.renderInput(ipHost, {
+        value: traefikIpInput,
+        placeholder: "IP / \u0434\u043E\u043C\u0435\u043D Traefik (\u043E\u043F\u0446\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u043E)",
+        onChange: (val) => {
+          traefikIpInput = val;
         }
-        render();
-      });
+      }) : null;
+      if (ipCtrl) controllers.push(ipCtrl);
+      const scanHost = body.querySelector("#gl-tr-scan-host");
+      if (scanHost) {
+        controllers.push(
+          cs.ui.renderButton(scanHost, {
+            label: "\u0421\u0447\u0438\u0442\u0430\u0442\u044C ser-*.yml",
+            variant: "primary",
+            size: "sm",
+            onClick: async () => {
+              traefikIpInput = (ipCtrl?.getValue?.() ?? traefikIpInput).trim();
+              statusText = "\u0427\u0442\u0435\u043D\u0438\u0435 \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u043E\u0432 Traefik...";
+              render();
+              try {
+                let filesMap = {};
+                if (traefikSource === "local") {
+                  const res = await cs.fs.batchRead({ patterns: ["**/ser-*.yml", "**/ser-*.yaml", "/etc/traefik/rules/ser-*.yml"] });
+                  filesMap = res?.files || {};
+                } else {
+                  const host = cs.ssh.get(traefikSource);
+                  const res = await cs.sftpBatchRead({
+                    host: host.host,
+                    port: host.port,
+                    user: host.user,
+                    authType: host.authType,
+                    identityId: host.identityId,
+                    baseDir: "/etc/traefik/rules",
+                    patterns: ["ser-*.yml", "ser-*.yaml"]
+                  });
+                  filesMap = res?.files || {};
+                }
+                traefikBookmarks = parseTraefikBookmarks(filesMap, traefikIpInput);
+                statusText = `\u0421\u0447\u0438\u0442\u0430\u043D\u043E \u0444\u0430\u0439\u043B\u043E\u0432: ${Object.keys(filesMap).length}, \u043D\u0430\u0439\u0434\u0435\u043D\u043E \u043C\u0430\u0440\u0448\u0440\u0443\u0442\u043E\u0432: ${traefikBookmarks.length}`;
+              } catch (err) {
+                statusText = `\u041E\u0448\u0438\u0431\u043A\u0430 \u0447\u0442\u0435\u043D\u0438\u044F Traefik: ${err.message || err}`;
+              }
+              render();
+            }
+          })
+        );
+      }
       const addBookmark = async (title, url, group) => {
         const files = await readLocalWidgetMap();
         const targetPath = files["glance.yaml"] !== void 0 ? "glance.yaml" : "glance.yml";
@@ -921,14 +973,51 @@ ${includeLine}
         await cs.refreshFiles?.();
         cs.showNotification?.(`\u0417\u0430\u043A\u043B\u0430\u0434\u043A\u0430 \xAB${title}\xBB \u0434\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u0430 \u0432 ${targetPath}`, "success");
       };
-      body.querySelector("#gl-bm-save")?.addEventListener("click", async () => {
-        const title = body.querySelector("#gl-bm-title")?.value.trim();
-        const url = body.querySelector("#gl-bm-url")?.value.trim();
-        const group = body.querySelector("#gl-bm-group")?.value.trim() || "\u0421\u0435\u0440\u0432\u0438\u0441\u044B";
-        if (!title || !url) return;
-        await addBookmark(title, url, group);
-        modal.close();
-      });
+      const bmTitleHost = body.querySelector("#gl-bm-title-host");
+      const bmTitleCtrl = bmTitleHost ? cs.ui.renderInput(bmTitleHost, {
+        value: bmTitle,
+        placeholder: "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 (\u043D\u0430\u043F\u0440. Grafana)",
+        onChange: (val) => {
+          bmTitle = val;
+        }
+      }) : null;
+      if (bmTitleCtrl) controllers.push(bmTitleCtrl);
+      const bmUrlHost = body.querySelector("#gl-bm-url-host");
+      const bmUrlCtrl = bmUrlHost ? cs.ui.renderInput(bmUrlHost, {
+        value: bmUrl,
+        placeholder: "https://...",
+        onChange: (val) => {
+          bmUrl = val;
+        }
+      }) : null;
+      if (bmUrlCtrl) controllers.push(bmUrlCtrl);
+      const bmGroupHost = body.querySelector("#gl-bm-group-host");
+      const bmGroupCtrl = bmGroupHost ? cs.ui.renderInput(bmGroupHost, {
+        value: bmGroup,
+        placeholder: "\u0413\u0440\u0443\u043F\u043F\u0430 (\u0421\u0435\u0440\u0432\u0438\u0441\u044B)",
+        onChange: (val) => {
+          bmGroup = val;
+        }
+      }) : null;
+      if (bmGroupCtrl) controllers.push(bmGroupCtrl);
+      const bmSaveHost = body.querySelector("#gl-bm-save-host");
+      if (bmSaveHost) {
+        controllers.push(
+          cs.ui.renderButton(bmSaveHost, {
+            label: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432 glance.yml",
+            variant: "primary",
+            size: "sm",
+            onClick: async () => {
+              const title = (bmTitleCtrl?.getValue?.() ?? bmTitle).trim();
+              const url = (bmUrlCtrl?.getValue?.() ?? bmUrl).trim();
+              const group = (bmGroupCtrl?.getValue?.() ?? bmGroup).trim() || "\u0421\u0435\u0440\u0432\u0438\u0441\u044B";
+              if (!title || !url) return;
+              await addBookmark(title, url, group);
+              modal.close();
+            }
+          })
+        );
+      }
     };
     render();
   }
@@ -1000,14 +1089,11 @@ systemctl restart glance || true
         </div>
       </div>
 
-      <div>
-        <label class="block text-[11px] text-[var(--text-muted)] mb-1">\u0421\u043A\u0440\u0438\u043F\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u043C\u043E\u0436\u043D\u043E \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438\u043B\u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043D\u0430\u043F\u0440\u044F\u043C\u0443\u044E):</label>
-        <div id="gl-up-script-scroll"></div>
-      </div>
+      <div id="gl-up-script-scroll"></div>
 
       <div class="flex items-center justify-end gap-2">
-        <button id="gl-up-copy" class="px-3 py-1.5 rounded-lg bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u043A\u0440\u0438\u043F\u0442</button>
-        <button id="gl-up-run" class="px-4 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">\u25B6 \u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435</button>
+        <div id="gl-up-copy-host"></div>
+        <div id="gl-up-run-host"></div>
       </div>
 
       ${outputLog ? `<div id="gl-up-log-scroll"></div>` : ""}
@@ -1041,36 +1127,65 @@ systemctl restart glance || true
           }
         })
       );
-      const scriptScroll = cs.ui.renderScrollArea(body.querySelector("#gl-up-script-scroll"), {
-        orientation: "both",
-        maxHeight: "220px",
-        className: "rounded-xl bg-black/50 border border-base-border"
-      });
-      controllers.push(scriptScroll);
-      scriptScroll.contentEl.innerHTML = `<pre class="p-3 font-mono text-[11px] text-emerald-300">${escapeHtml(script)}</pre>`;
+      const scriptHost = body.querySelector("#gl-up-script-scroll");
+      if (scriptHost) {
+        controllers.push(
+          cs.ui.renderCodeBlock(scriptHost, {
+            code: script,
+            title: "\u0421\u043A\u0440\u0438\u043F\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F (\u043C\u043E\u0436\u043D\u043E \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438\u043B\u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u043D\u0430\u043F\u0440\u044F\u043C\u0443\u044E)",
+            language: "bash",
+            copyable: true,
+            maxHeight: "220px"
+          })
+        );
+      }
       const logHost = body.querySelector("#gl-up-log-scroll");
       if (logHost && outputLog) {
-        const logScroll = cs.ui.renderScrollArea(logHost, {
-          orientation: "both",
-          maxHeight: "160px",
-          className: "rounded-xl bg-black/60 border border-base-border"
-        });
-        controllers.push(logScroll);
-        logScroll.contentEl.innerHTML = `<pre class="p-3 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(outputLog)}</pre>`;
+        controllers.push(
+          cs.ui.renderCodeBlock(logHost, {
+            code: outputLog,
+            title: "\u041B\u043E\u0433 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F",
+            language: "bash",
+            copyable: true,
+            wrap: true,
+            maxHeight: "160px"
+          })
+        );
       }
-      body.querySelector("#gl-up-copy")?.addEventListener("click", () => {
-        navigator.clipboard?.writeText(script);
-        cs.showNotification?.("\u0421\u043A\u0440\u0438\u043F\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430", "info");
-      });
-      body.querySelector("#gl-up-run")?.addEventListener("click", async () => {
-        outputLog = "\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F...";
-        render();
-        const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
-        outputLog = `Exit code: ${res.exitCode}
+      const copyHost = body.querySelector("#gl-up-copy-host");
+      if (copyHost) {
+        controllers.push(
+          cs.ui.renderCopyButton(copyHost, {
+            value: () => buildScript(),
+            label: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u043A\u0440\u0438\u043F\u0442",
+            copiedLabel: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E!",
+            variant: "secondary",
+            size: "sm",
+            onCopied: () => {
+              cs.showNotification?.("\u0421\u043A\u0440\u0438\u043F\u0442 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430", "info");
+            }
+          })
+        );
+      }
+      const runHost = body.querySelector("#gl-up-run-host");
+      if (runHost) {
+        controllers.push(
+          cs.ui.renderButton(runHost, {
+            label: "\u25B6 \u0412\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435",
+            variant: "primary",
+            size: "sm",
+            onClick: async () => {
+              outputLog = "\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F...";
+              render();
+              const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
+              outputLog = `Exit code: ${res.exitCode}
 ${res.stdout}
 ${res.stderr}`.trim();
-        render();
-      });
+              render();
+            }
+          })
+        );
+      }
     };
     render();
   }
@@ -1111,22 +1226,20 @@ ${res.stderr}`.trim();
       frame.src = frame.src;
     }
   }
+  var previewControllers = [];
   function renderGlancePanel(container) {
+    while (previewControllers.length > 0) previewControllers.pop()?.destroy?.();
     container.innerHTML = "";
     const root = document.createElement("div");
     root.className = "cs-glance-panel flex flex-col h-full w-full text-xs select-none";
     root.innerHTML = `
     <div class="cs-glance-chrome-bar flex flex-wrap items-center gap-1.5 px-2.5 py-2">
-      <button id="gl-p-reload" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer" title="\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0440\u0435\u0432\u044C\u044E">\u21BB</button>
-      <input id="gl-p-url" type="text" value="${escapeAttr(currentUrl)}" class="flex-1 min-w-[140px] px-2.5 py-1 rounded bg-base-surface border border-base-border font-mono text-[11px] text-base-primary outline-none" />
-      <button id="gl-p-widgets" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">\u{1F9E9} \u0412\u0438\u0434\u0436\u0435\u0442\u044B (Diff)</button>
-      <button id="gl-p-bm" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">\u{1F516} Alt+B</button>
-      <button id="gl-p-up" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">\u2B06 Update</button>
-      <div class="flex items-center gap-0.5 ml-auto">
-        <button data-w="100%" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">Full</button>
-        <button data-w="1280px" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">1280</button>
-        <button data-w="375px" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">375</button>
-      </div>
+      <div id="gl-p-reload-host"></div>
+      <div id="gl-p-url-host" class="flex-1 min-w-[140px]"></div>
+      <div id="gl-p-widgets-host"></div>
+      <div id="gl-p-bm-host"></div>
+      <div id="gl-p-up-host"></div>
+      <div id="gl-p-width-host" class="ml-auto"></div>
     </div>
     <div id="gl-p-scroll-host" class="flex-1 min-h-0 bg-black/20"></div>
   `;
@@ -1138,6 +1251,7 @@ ${res.stderr}`.trim();
       className: "h-full p-2",
       contentClassName: "h-full flex items-center justify-center"
     });
+    previewControllers.push(scrollCtrl);
     scrollCtrl.contentEl.className = "h-full flex items-center justify-center";
     scrollCtrl.contentEl.style.height = "100%";
     requestAnimationFrame(() => {
@@ -1146,27 +1260,89 @@ ${res.stderr}`.trim();
     });
     scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
     const iframe = scrollCtrl.contentEl.querySelector("#cs-glance-iframe");
-    const urlInput = root.querySelector("#gl-p-url");
-    urlInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        currentUrl = sanitizeHttpUrl(urlInput.value);
-        urlInput.value = currentUrl;
+    const urlHost = root.querySelector("#gl-p-url-host");
+    const urlCtrl = urlHost ? cs.ui.renderInput(urlHost, {
+      value: currentUrl,
+      placeholder: "http://localhost:8080",
+      className: "font-mono text-[11px]",
+      onChange: (val) => {
+        currentUrl = val;
+      },
+      onEnter: (val) => {
+        currentUrl = sanitizeHttpUrl(val);
+        urlCtrl?.setValue?.(currentUrl);
         iframe.src = currentUrl;
       }
-    });
-    root.querySelector("#gl-p-reload")?.addEventListener("click", () => {
-      currentUrl = sanitizeHttpUrl(urlInput.value || currentUrl);
-      iframe.src = currentUrl;
-    });
-    root.querySelector("#gl-p-widgets")?.addEventListener("click", () => openWidgetsModal());
-    root.querySelector("#gl-p-bm")?.addEventListener("click", () => openBookmarkModal());
-    root.querySelector("#gl-p-up")?.addEventListener("click", () => openUpdaterModal());
-    root.querySelectorAll("[data-w]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        deviceWidth = btn.getAttribute("data-w") || "100%";
-        iframe.style.width = deviceWidth;
-      });
-    });
+    }) : null;
+    if (urlCtrl) previewControllers.push(urlCtrl);
+    const reloadHost = root.querySelector("#gl-p-reload-host");
+    if (reloadHost) {
+      previewControllers.push(
+        cs.ui.renderButton(reloadHost, {
+          label: "\u21BB",
+          title: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0440\u0435\u0432\u044C\u044E",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => {
+            currentUrl = sanitizeHttpUrl(urlCtrl?.getValue?.() || currentUrl);
+            urlCtrl?.setValue?.(currentUrl);
+            iframe.src = currentUrl;
+          }
+        })
+      );
+    }
+    const widgetsHost = root.querySelector("#gl-p-widgets-host");
+    if (widgetsHost) {
+      previewControllers.push(
+        cs.ui.renderButton(widgetsHost, {
+          label: "\u{1F9E9} \u0412\u0438\u0434\u0436\u0435\u0442\u044B (Diff)",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => openWidgetsModal()
+        })
+      );
+    }
+    const bmHost = root.querySelector("#gl-p-bm-host");
+    if (bmHost) {
+      previewControllers.push(
+        cs.ui.renderButton(bmHost, {
+          label: "\u{1F516} Alt+B",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => openBookmarkModal()
+        })
+      );
+    }
+    const upHost = root.querySelector("#gl-p-up-host");
+    if (upHost) {
+      previewControllers.push(
+        cs.ui.renderButton(upHost, {
+          label: "\u2B06 Update",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => openUpdaterModal()
+        })
+      );
+    }
+    const widthHost = root.querySelector("#gl-p-width-host");
+    if (widthHost) {
+      previewControllers.push(
+        cs.ui.renderPillTabs(widthHost, {
+          variant: "segmented",
+          size: "sm",
+          activeId: deviceWidth,
+          items: [
+            { id: "100%", label: "Full" },
+            { id: "1280px", label: "1280" },
+            { id: "375px", label: "375" }
+          ],
+          onChange: (id) => {
+            deviceWidth = id || "100%";
+            iframe.style.width = deviceWidth;
+          }
+        })
+      );
+    }
   }
 
   // src/index.ts
@@ -1245,7 +1421,19 @@ ${res.stderr}`.trim();
       return;
     }
     const blockText = model.getValueInRange(selection);
-    const name = window.prompt("\u0418\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u0430 (\u0431\u0435\u0437 .yml):", "custom-widget")?.trim();
+    const promptMessage = "\u0418\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u0430 (\u0431\u0435\u0437 .yml):";
+    const rawName = typeof cs.ui?.prompt === "function" ? await cs.ui.prompt({
+      title: "\u0412\u044B\u043D\u0435\u0441\u0442\u0438 \u0432\u0438\u0434\u0436\u0435\u0442 \u0432 \u0444\u0430\u0439\u043B",
+      label: promptMessage,
+      defaultValue: "custom-widget",
+      placeholder: "custom-widget",
+      required: true,
+      requiredMessage: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0438\u043C\u044F \u0444\u0430\u0439\u043B\u0430",
+      confirmText: "\u0412\u044B\u043D\u0435\u0441\u0442\u0438",
+      cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
+      validate: (val) => /^[a-z0-9_-]+$/i.test(val.trim()) ? null : "\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438\u0435 \u0431\u0443\u043A\u0432\u044B, \u0446\u0438\u0444\u0440\u044B, - \u0438 _"
+    }) : window.prompt(promptMessage, "custom-widget");
+    const name = rawName?.trim();
     if (!name) return;
     const safeName = name.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
     const relPath = `widgets/${safeName}.yml`;

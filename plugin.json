@@ -1,7 +1,7 @@
 {
   "id": "glance",
   "name": "Glance Studio",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Среда разработки дашбордов Glance: Split Preview, каталог Community Widgets с diff, $include навигация и линтер, автозакладки Alt+B, синхронизация с Traefik (batchRead/SFTP) и нативное обновление Baremetal/Docker",
   "author": "Config Studio Team",
   "homepage": "https://github.com/config-studio/config-studio-glance",
@@ -74,5 +74,5 @@
       { "id": "bookmark", "label": "Добавить закладку (Alt+B)" }
     ]
   },
-  "minAppVersion": "2.3.12"
+  "minAppVersion": "2.3.17"
 }

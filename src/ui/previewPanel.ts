@@ -41,23 +41,22 @@ export function reloadGlancePreview(): void {
   }
 }
 
+const previewControllers: Array<{ destroy?: () => void }> = [];
+
 function renderGlancePanel(container: HTMLElement): void {
+  while (previewControllers.length > 0) previewControllers.pop()?.destroy?.();
   container.innerHTML = '';
   const root = document.createElement('div');
   root.className = 'cs-glance-panel flex flex-col h-full w-full text-xs select-none';
 
   root.innerHTML = `
     <div class="cs-glance-chrome-bar flex flex-wrap items-center gap-1.5 px-2.5 py-2">
-      <button id="gl-p-reload" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer" title="Обновить превью">↻</button>
-      <input id="gl-p-url" type="text" value="${escapeAttr(currentUrl)}" class="flex-1 min-w-[140px] px-2.5 py-1 rounded bg-base-surface border border-base-border font-mono text-[11px] text-base-primary outline-none" />
-      <button id="gl-p-widgets" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">🧩 Виджеты (Diff)</button>
-      <button id="gl-p-bm" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">🔖 Alt+B</button>
-      <button id="gl-p-up" class="px-2 py-1 rounded bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer font-medium">⬆ Update</button>
-      <div class="flex items-center gap-0.5 ml-auto">
-        <button data-w="100%" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">Full</button>
-        <button data-w="1280px" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">1280</button>
-        <button data-w="375px" class="px-1.5 py-0.5 rounded text-[10px] border border-base-border cursor-pointer">375</button>
-      </div>
+      <div id="gl-p-reload-host"></div>
+      <div id="gl-p-url-host" class="flex-1 min-w-[140px]"></div>
+      <div id="gl-p-widgets-host"></div>
+      <div id="gl-p-bm-host"></div>
+      <div id="gl-p-up-host"></div>
+      <div id="gl-p-width-host" class="ml-auto"></div>
     </div>
     <div id="gl-p-scroll-host" class="flex-1 min-h-0 bg-black/20"></div>
   `;
@@ -71,6 +70,7 @@ function renderGlancePanel(container: HTMLElement): void {
     className: 'h-full p-2',
     contentClassName: 'h-full flex items-center justify-center'
   });
+  previewControllers.push(scrollCtrl);
   scrollCtrl.contentEl.className = 'h-full flex items-center justify-center';
   scrollCtrl.contentEl.style.height = '100%';
   requestAnimationFrame(() => {
@@ -80,28 +80,95 @@ function renderGlancePanel(container: HTMLElement): void {
   scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
 
   const iframe = scrollCtrl.contentEl.querySelector('#cs-glance-iframe') as HTMLIFrameElement;
-  const urlInput = root.querySelector('#gl-p-url') as HTMLInputElement;
 
-  urlInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      currentUrl = sanitizeHttpUrl(urlInput.value);
-      urlInput.value = currentUrl;
-      iframe.src = currentUrl;
-    }
-  });
+  const urlHost = root.querySelector('#gl-p-url-host') as HTMLElement | null;
+  const urlCtrl = urlHost
+    ? cs.ui.renderInput(urlHost, {
+        value: currentUrl,
+        placeholder: 'http://localhost:8080',
+        className: 'font-mono text-[11px]',
+        onChange: (val: string) => {
+          currentUrl = val;
+        },
+        onEnter: (val: string) => {
+          currentUrl = sanitizeHttpUrl(val);
+          urlCtrl?.setValue?.(currentUrl);
+          iframe.src = currentUrl;
+        }
+      })
+    : null;
+  if (urlCtrl) previewControllers.push(urlCtrl);
 
-  root.querySelector('#gl-p-reload')?.addEventListener('click', () => {
-    currentUrl = sanitizeHttpUrl(urlInput.value || currentUrl);
-    iframe.src = currentUrl;
-  });
-  root.querySelector('#gl-p-widgets')?.addEventListener('click', () => openWidgetsModal());
-  root.querySelector('#gl-p-bm')?.addEventListener('click', () => openBookmarkModal());
-  root.querySelector('#gl-p-up')?.addEventListener('click', () => openUpdaterModal());
+  const reloadHost = root.querySelector('#gl-p-reload-host') as HTMLElement | null;
+  if (reloadHost) {
+    previewControllers.push(
+      cs.ui.renderButton(reloadHost, {
+        label: '↻',
+        title: 'Обновить превью',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => {
+          currentUrl = sanitizeHttpUrl(urlCtrl?.getValue?.() || currentUrl);
+          urlCtrl?.setValue?.(currentUrl);
+          iframe.src = currentUrl;
+        }
+      })
+    );
+  }
 
-  root.querySelectorAll('[data-w]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      deviceWidth = btn.getAttribute('data-w') || '100%';
-      iframe.style.width = deviceWidth;
-    });
-  });
+  const widgetsHost = root.querySelector('#gl-p-widgets-host') as HTMLElement | null;
+  if (widgetsHost) {
+    previewControllers.push(
+      cs.ui.renderButton(widgetsHost, {
+        label: '🧩 Виджеты (Diff)',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => openWidgetsModal()
+      })
+    );
+  }
+
+  const bmHost = root.querySelector('#gl-p-bm-host') as HTMLElement | null;
+  if (bmHost) {
+    previewControllers.push(
+      cs.ui.renderButton(bmHost, {
+        label: '🔖 Alt+B',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => openBookmarkModal()
+      })
+    );
+  }
+
+  const upHost = root.querySelector('#gl-p-up-host') as HTMLElement | null;
+  if (upHost) {
+    previewControllers.push(
+      cs.ui.renderButton(upHost, {
+        label: '⬆ Update',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => openUpdaterModal()
+      })
+    );
+  }
+
+  const widthHost = root.querySelector('#gl-p-width-host') as HTMLElement | null;
+  if (widthHost) {
+    previewControllers.push(
+      cs.ui.renderPillTabs(widthHost, {
+        variant: 'segmented',
+        size: 'sm',
+        activeId: deviceWidth,
+        items: [
+          { id: '100%', label: 'Full' },
+          { id: '1280px', label: '1280' },
+          { id: '375px', label: '375' }
+        ],
+        onChange: (id: string) => {
+          deviceWidth = id || '100%';
+          iframe.style.width = deviceWidth;
+        }
+      })
+    );
+  }
 }

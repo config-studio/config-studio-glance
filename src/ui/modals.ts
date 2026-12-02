@@ -56,6 +56,7 @@ export async function openWidgetsModal(): Promise<void> {
   let selectedTemplate: CommunityWidgetTemplate | null = COMMUNITY_WIDGETS[0];
   let githubList: GitHubWidgetEntry[] = [];
   let githubStatus = 'Нажмите «Синхронизировать GitHub» для сверки с community-widgets';
+  const secretValues = new Map<string, string>();
 
   const render = () => {
     cleanup();
@@ -71,9 +72,7 @@ export async function openWidgetsModal(): Promise<void> {
     body.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-border">
         <span class="text-[11px] text-[var(--text-muted)]">${escapeHtml(githubStatus)}</span>
-        <button id="gl-sync-gh" class="px-3 py-1.5 rounded-lg bg-base-surface hover:bg-base-surface-hover border border-base-border text-[var(--text-primary)] font-medium cursor-pointer">
-          🔄 Синхронизировать с GitHub (community-widgets)
-        </button>
+        <div id="gl-sync-gh-host"></div>
       </div>
 
       <div class="flex flex-col md:flex-row gap-4">
@@ -84,9 +83,7 @@ export async function openWidgetsModal(): Promise<void> {
             <div class="p-3 rounded-xl border border-base-border bg-base">
               <div class="flex items-center justify-between mb-2">
                 <span class="font-bold text-[var(--text-primary)]">Diff для <code class="text-accent">${escapeHtml(targetRelPath)}</code></span>
-                <span class="text-[10px] px-2 py-0.5 rounded ${existingText ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}">
-                  ${existingText ? 'Обновление существующего файла' : 'Новый файл ($include)'}
-                </span>
+                <div id="gl-diff-badge-host"></div>
               </div>
               <div id="gl-diff-scroll-host"></div>
             </div>
@@ -94,20 +91,12 @@ export async function openWidgetsModal(): Promise<void> {
             ${selectedTemplate.secrets && selectedTemplate.secrets.length > 0 ? `
               <div class="p-3 rounded-xl border border-base-border bg-base space-y-2">
                 <div class="font-semibold text-[var(--text-primary)]">🔐 Секреты (сохраняются в Core Vault + совместимый .env)</div>
-                ${selectedTemplate.secrets.map(s => `
-                  <div class="flex items-center gap-2">
-                    <label class="w-48 font-mono text-[11px] text-accent truncate" title="${escapeHtml(s.label)}">\${${escapeHtml(s.envVar)}}</label>
-                    <input data-secret-env="${escapeHtml(s.envVar)}" type="password" placeholder="${escapeHtml(s.placeholder)} (опционально)"
-                      class="flex-1 px-2.5 py-1 rounded bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-                  </div>
-                `).join('')}
+                <div id="gl-secrets-host" class="space-y-2"></div>
               </div>
             ` : ''}
 
             <div class="flex items-center justify-end gap-2">
-              <button id="gl-install-widget" class="px-4 py-2 rounded-xl bg-accent text-slate-950 font-bold cursor-pointer hover:opacity-90">
-                ${existingText ? 'Применить Diff и обновить' : 'Установить в widgets/ и подключить $include'}
-              </button>
+              <div id="gl-install-widget-host"></div>
             </div>
           ` : ''}
         </div>
@@ -202,60 +191,109 @@ export async function openWidgetsModal(): Promise<void> {
       }).join('')}</pre>`;
     }
 
-    body.querySelector('#gl-sync-gh')?.addEventListener('click', async () => {
-      githubStatus = 'Загрузка списка виджетов из GitHub...';
-      render();
-      try {
-        githubList = await fetchGitHubCommunityWidgets();
-        githubStatus = `Загружено ${githubList.length} виджетов из glanceapp/community-widgets`;
-      } catch (err: any) {
-        githubStatus = `Ошибка GitHub API: ${err.message || err}`;
-      }
-      render();
-    });
+    const diffBadgeHost = body.querySelector('#gl-diff-badge-host') as HTMLElement | null;
+    if (diffBadgeHost && selectedTemplate) {
+      controllers.push(
+        cs.ui.renderStatusBadge(diffBadgeHost, {
+          text: existingText ? 'Обновление существующего файла' : 'Новый файл ($include)',
+          status: existingText ? 'warning' : 'success',
+          size: 'xs',
+        })
+      );
+    }
 
-    body.querySelector('#gl-install-widget')?.addEventListener('click', async () => {
-      if (!selectedTemplate) return;
-      const relPath = `widgets/${selectedTemplate.id}.yml`;
-
-      const envEntries: string[] = [];
-      const secretInputs = body.querySelectorAll<HTMLInputElement>('[data-secret-env]');
-      for (const input of Array.from(secretInputs)) {
-        const envVar = input.getAttribute('data-secret-env') || '';
-        const val = input.value.trim();
-        if (envVar && val) {
-          envEntries.push(`${envVar}=${val}`);
-          try {
-            if (cs.secrets?.set) {
-              await cs.secrets.set({
-                id: `glance_${envVar.toLowerCase()}`,
-                label: `Glance: ${envVar}`,
-                category: 'env',
-                value: val
-              });
+    const secretsHost = body.querySelector('#gl-secrets-host') as HTMLElement | null;
+    if (secretsHost && selectedTemplate?.secrets?.length) {
+      for (const s of selectedTemplate.secrets) {
+        const row = document.createElement('div');
+        secretsHost.appendChild(row);
+        controllers.push(
+          cs.ui.renderInput(row, {
+            label: `\${${s.envVar}} — ${s.label}`,
+            type: 'password',
+            peekable: true,
+            value: secretValues.get(s.envVar) || '',
+            placeholder: `${s.placeholder} (опционально)`,
+            onChange: (val: string) => {
+              secretValues.set(s.envVar, val);
             }
-          } catch (_) {}
-        }
+          })
+        );
       }
+    }
 
-      try {
-        await cs.createFile(relPath, selectedTemplate.yaml);
-        if (envEntries.length > 0) {
-          const prevEnv = localFiles['.env'] || '';
-          await cs.createFile('.env', (prevEnv ? prevEnv.trimEnd() + '\n' : '') + envEntries.join('\n') + '\n');
-        }
+    const syncGhHost = body.querySelector('#gl-sync-gh-host') as HTMLElement | null;
+    if (syncGhHost) {
+      controllers.push(
+        cs.ui.renderButton(syncGhHost, {
+          label: '🔄 Синхронизировать с GitHub (community-widgets)',
+          variant: 'secondary',
+          size: 'sm',
+          onClick: async () => {
+            githubStatus = 'Загрузка списка виджетов из GitHub...';
+            render();
+            try {
+              githubList = await fetchGitHubCommunityWidgets();
+              githubStatus = `Загружено ${githubList.length} виджетов из glanceapp/community-widgets`;
+            } catch (err: any) {
+              githubStatus = `Ошибка GitHub API: ${err.message || err}`;
+            }
+            render();
+          }
+        })
+      );
+    }
 
-        const glancePath = localFiles['glance.yml'] !== undefined ? 'glance.yml' : (localFiles['glance.yaml'] !== undefined ? 'glance.yaml' : 'glance.yml');
-        const currentGlance = localFiles[glancePath] || '';
-        const updatedGlance = injectIncludeIntoGlanceYaml(currentGlance, relPath);
-        await cs.createFile(glancePath, updatedGlance);
-        await cs.refreshFiles?.();
-        cs.showNotification?.(`Виджет подключён через $include: ${relPath}`, 'success');
-        modal.close();
-      } catch (err: any) {
-        cs.showNotification?.(`Ошибка записи виджета: ${err.message || err}`, 'error');
-      }
-    });
+    const installHost = body.querySelector('#gl-install-widget-host') as HTMLElement | null;
+    if (installHost) {
+      controllers.push(
+        cs.ui.renderButton(installHost, {
+          label: existingText ? 'Применить Diff и обновить' : 'Установить в widgets/ и подключить $include',
+          variant: 'primary',
+          size: 'sm',
+          onClick: async () => {
+            if (!selectedTemplate) return;
+            const relPath = `widgets/${selectedTemplate.id}.yml`;
+
+            const envEntries: string[] = [];
+            for (const s of selectedTemplate.secrets || []) {
+              const val = (secretValues.get(s.envVar) || '').trim();
+              if (s.envVar && val) {
+                envEntries.push(`${s.envVar}=${val}`);
+                try {
+                  if (cs.secrets?.set) {
+                    await cs.secrets.set({
+                      id: `glance_${s.envVar.toLowerCase()}`,
+                      label: `Glance: ${s.envVar}`,
+                      category: 'env',
+                      value: val
+                    });
+                  }
+                } catch (_) {}
+              }
+            }
+
+            try {
+              await cs.createFile(relPath, selectedTemplate.yaml);
+              if (envEntries.length > 0) {
+                const prevEnv = localFiles['.env'] || '';
+                await cs.createFile('.env', (prevEnv ? prevEnv.trimEnd() + '\n' : '') + envEntries.join('\n') + '\n');
+              }
+
+              const glancePath = localFiles['glance.yml'] !== undefined ? 'glance.yml' : (localFiles['glance.yaml'] !== undefined ? 'glance.yaml' : 'glance.yml');
+              const currentGlance = localFiles[glancePath] || '';
+              const updatedGlance = injectIncludeIntoGlanceYaml(currentGlance, relPath);
+              await cs.createFile(glancePath, updatedGlance);
+              await cs.refreshFiles?.();
+              cs.showNotification?.(`Виджет подключён через $include: ${relPath}`, 'success');
+              modal.close();
+            } catch (err: any) {
+              cs.showNotification?.(`Ошибка записи виджета: ${err.message || err}`, 'error');
+            }
+          }
+        })
+      );
+    }
   };
 
   render();
@@ -287,6 +325,9 @@ export async function openBookmarkModal(): Promise<void> {
   let traefikBookmarks: DetectedBookmark[] = [];
   let traefikIpInput = settings.traefikHost || '';
   let statusText = '';
+  let bmTitle = detected[0]?.title || '';
+  let bmUrl = detected[0]?.url || 'http://';
+  let bmGroup = 'Сервисы';
 
   const render = () => {
     cleanup();
@@ -298,13 +339,10 @@ export async function openBookmarkModal(): Promise<void> {
     body.innerHTML = `
       <div class="p-3.5 rounded-xl border border-base-border bg-base space-y-2.5">
         <div class="font-bold text-[var(--text-primary)]">1. Синхронизация с Traefik (batchRead / удалённый IP)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
           <div id="gl-tr-source-host"></div>
-          <input id="gl-tr-ip" type="text" value="${escapeHtml(traefikIpInput)}" placeholder="IP / домен Traefik (опционально)"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <button id="gl-tr-scan" class="px-3 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">
-            Считать ser-*.yml
-          </button>
+          <div id="gl-tr-ip-host"></div>
+          <div id="gl-tr-scan-host"></div>
         </div>
         ${statusText ? `<div class="text-[11px] text-accent">${escapeHtml(statusText)}</div>` : ''}
       </div>
@@ -319,15 +357,12 @@ export async function openBookmarkModal(): Promise<void> {
       <div class="p-3.5 rounded-xl border border-base-border bg-base space-y-2">
         <div class="font-bold text-[var(--text-primary)]">2. Ручное добавление закладки</div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input id="gl-bm-title" type="text" placeholder="Название (напр. Grafana)" value="${escapeHtml(detected[0]?.title || '')}"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <input id="gl-bm-url" type="text" placeholder="https://..." value="${escapeHtml(detected[0]?.url || 'http://')}"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
-          <input id="gl-bm-group" type="text" placeholder="Группа (Сервисы)" value="Сервисы"
-            class="px-2.5 py-1.5 rounded-lg bg-base-surface border border-base-border text-[var(--text-primary)] outline-none" />
+          <div id="gl-bm-title-host"></div>
+          <div id="gl-bm-url-host"></div>
+          <div id="gl-bm-group-host"></div>
         </div>
         <div class="flex justify-end">
-          <button id="gl-bm-save" class="px-4 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">Добавить в glance.yml</button>
+          <div id="gl-bm-save-host"></div>
         </div>
       </div>
     `;
@@ -379,35 +414,57 @@ export async function openBookmarkModal(): Promise<void> {
       );
     }
 
-    body.querySelector('#gl-tr-scan')?.addEventListener('click', async () => {
-      traefikIpInput = (body.querySelector('#gl-tr-ip') as HTMLInputElement)?.value.trim() || '';
-      statusText = 'Чтение маршрутов Traefik...';
-      render();
-      try {
-        let filesMap: Record<string, string> = {};
-        if (traefikSource === 'local') {
-          const res = await cs.fs.batchRead({ patterns: ['**/ser-*.yml', '**/ser-*.yaml', '/etc/traefik/rules/ser-*.yml'] });
-          filesMap = res?.files || {};
-        } else {
-          const host = cs.ssh.get(traefikSource);
-          const res = await cs.sftpBatchRead({
-            host: host.host,
-            port: host.port,
-            user: host.user,
-            authType: host.authType,
-            identityId: host.identityId,
-            baseDir: '/etc/traefik/rules',
-            patterns: ['ser-*.yml', 'ser-*.yaml']
-          });
-          filesMap = res?.files || {};
-        }
-        traefikBookmarks = parseTraefikBookmarks(filesMap, traefikIpInput);
-        statusText = `Считано файлов: ${Object.keys(filesMap).length}, найдено маршрутов: ${traefikBookmarks.length}`;
-      } catch (err: any) {
-        statusText = `Ошибка чтения Traefik: ${err.message || err}`;
-      }
-      render();
-    });
+    const ipHost = body.querySelector('#gl-tr-ip-host') as HTMLElement | null;
+    const ipCtrl = ipHost
+      ? cs.ui.renderInput(ipHost, {
+          value: traefikIpInput,
+          placeholder: 'IP / домен Traefik (опционально)',
+          onChange: (val: string) => {
+            traefikIpInput = val;
+          }
+        })
+      : null;
+    if (ipCtrl) controllers.push(ipCtrl);
+
+    const scanHost = body.querySelector('#gl-tr-scan-host') as HTMLElement | null;
+    if (scanHost) {
+      controllers.push(
+        cs.ui.renderButton(scanHost, {
+          label: 'Считать ser-*.yml',
+          variant: 'primary',
+          size: 'sm',
+          onClick: async () => {
+            traefikIpInput = (ipCtrl?.getValue?.() ?? traefikIpInput).trim();
+            statusText = 'Чтение маршрутов Traefik...';
+            render();
+            try {
+              let filesMap: Record<string, string> = {};
+              if (traefikSource === 'local') {
+                const res = await cs.fs.batchRead({ patterns: ['**/ser-*.yml', '**/ser-*.yaml', '/etc/traefik/rules/ser-*.yml'] });
+                filesMap = res?.files || {};
+              } else {
+                const host = cs.ssh.get(traefikSource);
+                const res = await cs.sftpBatchRead({
+                  host: host.host,
+                  port: host.port,
+                  user: host.user,
+                  authType: host.authType,
+                  identityId: host.identityId,
+                  baseDir: '/etc/traefik/rules',
+                  patterns: ['ser-*.yml', 'ser-*.yaml']
+                });
+                filesMap = res?.files || {};
+              }
+              traefikBookmarks = parseTraefikBookmarks(filesMap, traefikIpInput);
+              statusText = `Считано файлов: ${Object.keys(filesMap).length}, найдено маршрутов: ${traefikBookmarks.length}`;
+            } catch (err: any) {
+              statusText = `Ошибка чтения Traefik: ${err.message || err}`;
+            }
+            render();
+          }
+        })
+      );
+    }
 
     const addBookmark = async (title: string, url: string, group: string) => {
       const files = await readLocalWidgetMap();
@@ -418,14 +475,60 @@ export async function openBookmarkModal(): Promise<void> {
       cs.showNotification?.(`Закладка «${title}» добавлена в ${targetPath}`, 'success');
     };
 
-    body.querySelector('#gl-bm-save')?.addEventListener('click', async () => {
-      const title = (body.querySelector('#gl-bm-title') as HTMLInputElement)?.value.trim();
-      const url = (body.querySelector('#gl-bm-url') as HTMLInputElement)?.value.trim();
-      const group = (body.querySelector('#gl-bm-group') as HTMLInputElement)?.value.trim() || 'Сервисы';
-      if (!title || !url) return;
-      await addBookmark(title, url, group);
-      modal.close();
-    });
+    const bmTitleHost = body.querySelector('#gl-bm-title-host') as HTMLElement | null;
+    const bmTitleCtrl = bmTitleHost
+      ? cs.ui.renderInput(bmTitleHost, {
+          value: bmTitle,
+          placeholder: 'Название (напр. Grafana)',
+          onChange: (val: string) => {
+            bmTitle = val;
+          }
+        })
+      : null;
+    if (bmTitleCtrl) controllers.push(bmTitleCtrl);
+
+    const bmUrlHost = body.querySelector('#gl-bm-url-host') as HTMLElement | null;
+    const bmUrlCtrl = bmUrlHost
+      ? cs.ui.renderInput(bmUrlHost, {
+          value: bmUrl,
+          placeholder: 'https://...',
+          onChange: (val: string) => {
+            bmUrl = val;
+          }
+        })
+      : null;
+    if (bmUrlCtrl) controllers.push(bmUrlCtrl);
+
+    const bmGroupHost = body.querySelector('#gl-bm-group-host') as HTMLElement | null;
+    const bmGroupCtrl = bmGroupHost
+      ? cs.ui.renderInput(bmGroupHost, {
+          value: bmGroup,
+          placeholder: 'Группа (Сервисы)',
+          onChange: (val: string) => {
+            bmGroup = val;
+          }
+        })
+      : null;
+    if (bmGroupCtrl) controllers.push(bmGroupCtrl);
+
+    const bmSaveHost = body.querySelector('#gl-bm-save-host') as HTMLElement | null;
+    if (bmSaveHost) {
+      controllers.push(
+        cs.ui.renderButton(bmSaveHost, {
+          label: 'Добавить в glance.yml',
+          variant: 'primary',
+          size: 'sm',
+          onClick: async () => {
+            const title = (bmTitleCtrl?.getValue?.() ?? bmTitle).trim();
+            const url = (bmUrlCtrl?.getValue?.() ?? bmUrl).trim();
+            const group = (bmGroupCtrl?.getValue?.() ?? bmGroup).trim() || 'Сервисы';
+            if (!title || !url) return;
+            await addBookmark(title, url, group);
+            modal.close();
+          }
+        })
+      );
+    }
   };
 
   render();
@@ -504,14 +607,11 @@ systemctl restart glance || true
         </div>
       </div>
 
-      <div>
-        <label class="block text-[11px] text-[var(--text-muted)] mb-1">Скрипт обновления (можно скопировать или запустить напрямую):</label>
-        <div id="gl-up-script-scroll"></div>
-      </div>
+      <div id="gl-up-script-scroll"></div>
 
       <div class="flex items-center justify-end gap-2">
-        <button id="gl-up-copy" class="px-3 py-1.5 rounded-lg bg-base-surface hover:bg-base-surface-hover border border-base-border cursor-pointer">Копировать скрипт</button>
-        <button id="gl-up-run" class="px-4 py-1.5 rounded-lg bg-accent text-slate-950 font-bold cursor-pointer">▶ Выполнить обновление</button>
+        <div id="gl-up-copy-host"></div>
+        <div id="gl-up-run-host"></div>
       </div>
 
       ${outputLog ? `<div id="gl-up-log-scroll"></div>` : ''}
@@ -548,36 +648,66 @@ systemctl restart glance || true
       })
     );
 
-    const scriptScroll = cs.ui.renderScrollArea(body.querySelector('#gl-up-script-scroll') as HTMLElement, {
-      orientation: 'both',
-      maxHeight: '220px',
-      className: 'rounded-xl bg-black/50 border border-base-border'
-    });
-    controllers.push(scriptScroll);
-    scriptScroll.contentEl.innerHTML = `<pre class="p-3 font-mono text-[11px] text-emerald-300">${escapeHtml(script)}</pre>`;
+    const scriptHost = body.querySelector('#gl-up-script-scroll') as HTMLElement | null;
+    if (scriptHost) {
+      controllers.push(
+        cs.ui.renderCodeBlock(scriptHost, {
+          code: script,
+          title: 'Скрипт обновления (можно скопировать или запустить напрямую)',
+          language: 'bash',
+          copyable: true,
+          maxHeight: '220px'
+        })
+      );
+    }
 
     const logHost = body.querySelector('#gl-up-log-scroll') as HTMLElement | null;
     if (logHost && outputLog) {
-      const logScroll = cs.ui.renderScrollArea(logHost, {
-        orientation: 'both',
-        maxHeight: '160px',
-        className: 'rounded-xl bg-black/60 border border-base-border'
-      });
-      controllers.push(logScroll);
-      logScroll.contentEl.innerHTML = `<pre class="p-3 font-mono text-[11px] whitespace-pre-wrap">${escapeHtml(outputLog)}</pre>`;
+      controllers.push(
+        cs.ui.renderCodeBlock(logHost, {
+          code: outputLog,
+          title: 'Лог обновления',
+          language: 'bash',
+          copyable: true,
+          wrap: true,
+          maxHeight: '160px'
+        })
+      );
     }
 
-    body.querySelector('#gl-up-copy')?.addEventListener('click', () => {
-      navigator.clipboard?.writeText(script);
-      cs.showNotification?.('Скрипт обновления скопирован в буфер обмена', 'info');
-    });
-    body.querySelector('#gl-up-run')?.addEventListener('click', async () => {
-      outputLog = 'Выполнение обновления...';
-      render();
-      const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
-      outputLog = `Exit code: ${res.exitCode}\n${res.stdout}\n${res.stderr}`.trim();
-      render();
-    });
+    const copyHost = body.querySelector('#gl-up-copy-host') as HTMLElement | null;
+    if (copyHost) {
+      controllers.push(
+        cs.ui.renderCopyButton(copyHost, {
+          value: () => buildScript(),
+          label: 'Копировать скрипт',
+          copiedLabel: 'Скопировано!',
+          variant: 'secondary',
+          size: 'sm',
+          onCopied: () => {
+            cs.showNotification?.('Скрипт обновления скопирован в буфер обмена', 'info');
+          }
+        })
+      );
+    }
+
+    const runHost = body.querySelector('#gl-up-run-host') as HTMLElement | null;
+    if (runHost) {
+      controllers.push(
+        cs.ui.renderButton(runHost, {
+          label: '▶ Выполнить обновление',
+          variant: 'primary',
+          size: 'sm',
+          onClick: async () => {
+            outputLog = 'Выполнение обновления...';
+            render();
+            const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
+            outputLog = `Exit code: ${res.exitCode}\n${res.stdout}\n${res.stderr}`.trim();
+            render();
+          }
+        })
+      );
+    }
   };
 
   render();
