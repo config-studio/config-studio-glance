@@ -1,3 +1,4 @@
+import { escapeHtml, getCS, type ExecTarget } from '@config-studio/plugin-sdk';
 import {
   appendBookmarkToGlanceYaml,
   computeLineDiff,
@@ -11,23 +12,14 @@ import {
   fetchGitHubWidgetYaml,
   GitHubWidgetEntry
 } from '../widgets';
-import { executeOnTarget, listExecTargets } from '../exec';
-import { CommunityWidgetTemplate, DetectedBookmark, ExecTarget } from '../types';
+import { CommunityWidgetTemplate, DetectedBookmark } from '../types';
 
 const PLUGIN_ID = 'glance';
-
-function getCS(): any {
-  return (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 async function readLocalWidgetMap(): Promise<Record<string, string>> {
   try {
     const cs = getCS();
-    if (cs.fs?.batchRead) {
+    if (cs?.fs?.batchRead) {
       const res = await cs.fs.batchRead({ patterns: ['widgets/*.yml', 'widgets/*.yaml', 'glance.yml', 'glance.yaml', '.env'] });
       return res?.files || {};
     }
@@ -37,6 +29,7 @@ async function readLocalWidgetMap(): Promise<Record<string, string>> {
 
 export async function openWidgetsModal(): Promise<void> {
   const cs = getCS();
+  if (!cs) return;
   const controllers: Array<{ destroy?: () => void }> = [];
   const cleanup = () => {
     while (controllers.length > 0) controllers.pop()?.destroy?.();
@@ -301,7 +294,8 @@ export async function openWidgetsModal(): Promise<void> {
 
 export async function openBookmarkModal(): Promise<void> {
   const cs = getCS();
-  const settings = await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({})) || {};
+  if (!cs) return;
+  const settings: Record<string, any> = (await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({}))) || {};
   const activeFile = cs.getActiveFile?.();
   const activeContent = cs.getActiveContent?.() || activeFile?.content || '';
   const detected: DetectedBookmark[] = detectBookmarksFromContent(activeContent, activeFile?.name || '');
@@ -444,6 +438,9 @@ export async function openBookmarkModal(): Promise<void> {
                 filesMap = res?.files || {};
               } else {
                 const host = cs.ssh.get(traefikSource);
+                if (!host) {
+                  throw new Error('Выбранный SSH-хост не найден');
+                }
                 const res = await cs.sftpBatchRead({
                   host: host.host,
                   port: host.port,
@@ -536,8 +533,9 @@ export async function openBookmarkModal(): Promise<void> {
 
 export async function openUpdaterModal(): Promise<void> {
   const cs = getCS();
-  const targets = await listExecTargets(PLUGIN_ID);
-  const settings = await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({})) || {};
+  if (!cs) return;
+  const targets = await cs.targets.list(PLUGIN_ID);
+  const settings: Record<string, any> = (await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({}))) || {};
 
   let selectedTarget: ExecTarget = targets[0];
   let mode: 'baremetal' | 'docker' = settings.installMode === 'docker' ? 'docker' : 'baremetal';
@@ -701,7 +699,7 @@ systemctl restart glance || true
           onClick: async () => {
             outputLog = 'Выполнение обновления...';
             render();
-            const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
+            const res = await cs.targets.exec(PLUGIN_ID, selectedTarget, script);
             outputLog = `Exit code: ${res.exitCode}\n${res.stdout}\n${res.stderr}`.trim();
             render();
           }

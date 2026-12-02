@@ -24,6 +24,17 @@ var ConfigStudioCustomPlugin = (() => {
     initializePlugin: () => initializePlugin
   });
 
+  // node_modules/@config-studio/plugin-sdk/dist/index.mjs
+  function getCS() {
+    if (typeof window !== "undefined" && window.ConfigStudio) {
+      return window.ConfigStudio;
+    }
+    return globalThis.ConfigStudio;
+  }
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
   // src/parser.ts
   function isGlanceFile(pathOrName) {
     if (!pathOrName) return false;
@@ -436,128 +447,12 @@ ${includeLine}
     };
   }
 
-  // src/exec.ts
-  async function listExecTargets(pluginId) {
-    const targets = [{ mode: "local", label: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u043C\u0430\u0448\u0438\u043D\u0430 (Local)" }];
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    if (!cs) return targets;
-    try {
-      const fleet = cs.services?.getOptional ? await cs.services.getOptional("fleet-manager", pluginId) : null;
-      if (fleet && typeof fleet.getServers === "function") {
-        const servers = fleet.getServers() || [];
-        for (const srv of servers) {
-          if (srv.id === "localhost") continue;
-          if (srv.connection?.agent?.enabled && srv.connection.agent.url) {
-            targets.push({
-              mode: "agent",
-              hostId: srv.id,
-              agentUrl: srv.connection.agent.url,
-              label: `\u26A1 Agent: ${srv.name || srv.id}`
-            });
-          } else if (srv.connection?.ssh?.enabled) {
-            targets.push({
-              mode: "ssh",
-              hostId: srv.id,
-              label: `\u{1F511} SSH (Fleet): ${srv.name || srv.id}`
-            });
-          }
-        }
-      }
-    } catch (_) {
-    }
-    try {
-      const sshHosts = cs.ssh?.list ? cs.ssh.list() : [];
-      for (const h of sshHosts) {
-        if (!targets.some((t) => t.hostId === h.id)) {
-          targets.push({
-            mode: "ssh",
-            hostId: h.id,
-            label: `\u{1F511} SSH: ${h.name || h.host}`
-          });
-        }
-      }
-    } catch (_) {
-    }
-    return targets;
-  }
-  async function executeOnTarget(pluginId, target, shellCmd) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-    if (!cs) return { exitCode: 1, stdout: "", stderr: "ConfigStudio API \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D" };
-    if (target.mode === "local") {
-      const res2 = await cs.exec({
-        pluginId,
-        command: "sh",
-        args: ["-c", shellCmd]
-      });
-      return {
-        exitCode: res2.exitCode ?? 0,
-        stdout: res2.stdout || "",
-        stderr: res2.stderr || "",
-        error: res2.error
-      };
-    }
-    if (target.mode === "agent" && target.agentUrl) {
-      const res2 = await fetch("/api/remote-proxy/api/plugins/exec", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-ConfigStudio-Web": "1",
-          "X-Remote-Target": target.agentUrl
-        },
-        body: JSON.stringify({
-          pluginId,
-          command: "sh",
-          args: ["-c", shellCmd],
-          confirmed: true
-        })
-      });
-      const data2 = await res2.json();
-      if (!res2.ok) {
-        return { exitCode: 1, stdout: "", stderr: data2.error || `HTTP ${res2.status}`, error: data2.error };
-      }
-      return {
-        exitCode: data2.exitCode ?? 0,
-        stdout: data2.stdout || "",
-        stderr: data2.stderr || "",
-        error: data2.error
-      };
-    }
-    const res = await fetch("/api/ssh/exec", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-ConfigStudio-Web": "1"
-      },
-      body: JSON.stringify({
-        hostId: target.hostId,
-        cmd: shellCmd,
-        timeoutSec: 30
-      })
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      return { exitCode: 1, stdout: "", stderr: data.error || `HTTP ${res.status}`, error: data.error };
-    }
-    return {
-      exitCode: data.exitCode ?? 0,
-      stdout: data.stdout || "",
-      stderr: data.stderr || "",
-      error: data.error
-    };
-  }
-
   // src/ui/modals.ts
   var PLUGIN_ID = "glance";
-  function getCS() {
-    return (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
-  }
-  function escapeHtml(text) {
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
   async function readLocalWidgetMap() {
     try {
       const cs = getCS();
-      if (cs.fs?.batchRead) {
+      if (cs?.fs?.batchRead) {
         const res = await cs.fs.batchRead({ patterns: ["widgets/*.yml", "widgets/*.yaml", "glance.yml", "glance.yaml", ".env"] });
         return res?.files || {};
       }
@@ -567,6 +462,7 @@ ${includeLine}
   }
   async function openWidgetsModal() {
     const cs = getCS();
+    if (!cs) return;
     const controllers = [];
     const cleanup = () => {
       while (controllers.length > 0) controllers.pop()?.destroy?.();
@@ -812,6 +708,7 @@ ${includeLine}
   }
   async function openBookmarkModal() {
     const cs = getCS();
+    if (!cs) return;
     const settings = await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({})) || {};
     const activeFile = cs.getActiveFile?.();
     const activeContent = cs.getActiveContent?.() || activeFile?.content || "";
@@ -944,6 +841,9 @@ ${includeLine}
                   filesMap = res?.files || {};
                 } else {
                   const host = cs.ssh.get(traefikSource);
+                  if (!host) {
+                    throw new Error("\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 SSH-\u0445\u043E\u0441\u0442 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D");
+                  }
                   const res = await cs.sftpBatchRead({
                     host: host.host,
                     port: host.port,
@@ -1023,7 +923,8 @@ ${includeLine}
   }
   async function openUpdaterModal() {
     const cs = getCS();
-    const targets = await listExecTargets(PLUGIN_ID);
+    if (!cs) return;
+    const targets = await cs.targets.list(PLUGIN_ID);
     const settings = await cs.getPluginSettings?.(PLUGIN_ID).catch(() => ({})) || {};
     let selectedTarget = targets[0];
     let mode = settings.installMode === "docker" ? "docker" : "baremetal";
@@ -1177,7 +1078,7 @@ systemctl restart glance || true
             onClick: async () => {
               outputLog = "\u0412\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F...";
               render();
-              const res = await executeOnTarget(PLUGIN_ID, selectedTarget, script);
+              const res = await cs.targets.exec(PLUGIN_ID, selectedTarget, script);
               outputLog = `Exit code: ${res.exitCode}
 ${res.stdout}
 ${res.stderr}`.trim();
@@ -1199,15 +1100,13 @@ ${res.stderr}`.trim();
     const trimmed = (raw || "").trim();
     return /^https?:\/\//i.test(trimmed) ? trimmed : "http://localhost:8080";
   }
-  function escapeAttr(text) {
-    return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
   async function toggleGlanceSplitPreview() {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
+    if (!cs) return;
     glancePreviewOpen = !glancePreviewOpen;
     try {
-      const settings = await cs.getPluginSettings?.(PLUGIN_ID2);
-      if (settings?.glanceUrl) currentUrl = sanitizeHttpUrl(settings.glanceUrl);
+      const settings = await cs.getPluginSettings?.(PLUGIN_ID2) || {};
+      if (settings.glanceUrl) currentUrl = sanitizeHttpUrl(String(settings.glanceUrl));
     } catch (_) {
     }
     cs.toggleSplitPanel({
@@ -1244,7 +1143,8 @@ ${res.stderr}`.trim();
     <div id="gl-p-scroll-host" class="flex-1 min-h-0 bg-black/20"></div>
   `;
     container.appendChild(root);
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
+    if (!cs) return;
     const scrollCtrl = cs.ui.renderScrollArea(root.querySelector("#gl-p-scroll-host"), {
       orientation: "both",
       fillHeight: true,
@@ -1258,7 +1158,7 @@ ${res.stderr}`.trim();
       if (scrollCtrl.contentEl.parentElement) scrollCtrl.contentEl.parentElement.style.height = "100%";
       if (scrollCtrl.contentEl.parentElement?.parentElement) scrollCtrl.contentEl.parentElement.parentElement.style.height = "100%";
     });
-    scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
+    scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeHtml(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
     const iframe = scrollCtrl.contentEl.querySelector("#cs-glance-iframe");
     const urlHost = root.querySelector("#gl-p-url-host");
     const urlCtrl = urlHost ? cs.ui.renderInput(urlHost, {
@@ -1349,12 +1249,12 @@ ${res.stderr}`.trim();
   var PLUGIN_ID3 = "glance";
   var keydownBound = false;
   async function validateGlanceIncludes() {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
     const editor = cs?.getEditor?.();
     const monaco = cs?.getMonaco?.();
     const model = editor?.getModel?.();
     const file = cs?.getActiveFile?.();
-    if (!editor || !monaco || !model || !file || !isGlanceFile(file.path || file.name)) return;
+    if (!cs || !editor || !monaco || !model || !file || !isGlanceFile(file.path || file.name)) return;
     const refs = parseGlanceIncludes(model.getValue());
     if (refs.length === 0) {
       monaco.editor.setModelMarkers(model, "glance-include-linter", []);
@@ -1411,9 +1311,9 @@ ${res.stderr}`.trim();
     }
   }
   async function extractSelectionToInclude() {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
     const editor = cs?.getEditor?.();
-    if (!editor) return;
+    if (!cs || !editor) return;
     const selection = editor.getSelection?.();
     const model = editor.getModel?.();
     if (!selection || !model || selection.isEmpty()) {
@@ -1421,10 +1321,9 @@ ${res.stderr}`.trim();
       return;
     }
     const blockText = model.getValueInRange(selection);
-    const promptMessage = "\u0418\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u0430 (\u0431\u0435\u0437 .yml):";
-    const rawName = typeof cs.ui?.prompt === "function" ? await cs.ui.prompt({
+    const rawName = await cs.ui.prompt({
       title: "\u0412\u044B\u043D\u0435\u0441\u0442\u0438 \u0432\u0438\u0434\u0436\u0435\u0442 \u0432 \u0444\u0430\u0439\u043B",
-      label: promptMessage,
+      label: "\u0418\u043C\u044F \u0444\u0430\u0439\u043B\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u0430 (\u0431\u0435\u0437 .yml):",
       defaultValue: "custom-widget",
       placeholder: "custom-widget",
       required: true,
@@ -1432,7 +1331,7 @@ ${res.stderr}`.trim();
       confirmText: "\u0412\u044B\u043D\u0435\u0441\u0442\u0438",
       cancelText: "\u041E\u0442\u043C\u0435\u043D\u0430",
       validate: (val) => /^[a-z0-9_-]+$/i.test(val.trim()) ? null : "\u0414\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u043B\u0430\u0442\u0438\u043D\u0441\u043A\u0438\u0435 \u0431\u0443\u043A\u0432\u044B, \u0446\u0438\u0444\u0440\u044B, - \u0438 _"
-    }) : window.prompt(promptMessage, "custom-widget");
+    });
     const name = rawName?.trim();
     if (!name) return;
     const safeName = name.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
@@ -1447,7 +1346,7 @@ ${res.stderr}`.trim();
     cs.showNotification?.(`\u0412\u0438\u0434\u0436\u0435\u0442 \u0432\u044B\u043D\u0435\u0441\u0435\u043D \u0432 ${relPath}`, "success");
   }
   function initializePlugin(_manifest) {
-    const cs = (typeof window !== "undefined" ? window.ConfigStudio : void 0) || globalThis.ConfigStudio;
+    const cs = getCS();
     if (!cs) {
       console.warn("[Glance Studio] ConfigStudio API not found.");
       return;
@@ -1462,12 +1361,18 @@ ${res.stderr}`.trim();
       title: "Glance Dashboard & Smart Bookmarks Studio",
       icon: "layout-dashboard",
       options: [
-        { id: "preview", label: "Glance Split Preview", isDefault: true, onClick: () => toggleGlanceSplitPreview() },
+        { id: "preview", label: "Glance Split Preview", isDefault: true, onClick: () => {
+          void toggleGlanceSplitPreview();
+        } },
         { id: "widgets", label: "\u041A\u0430\u0442\u0430\u043B\u043E\u0433 Community Widgets (Diff)", onClick: () => openWidgetsModal() },
         { id: "bookmark", label: "\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0443 (Alt+B)", onClick: () => openBookmarkModal() },
-        { id: "updater", label: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C Glance (Baremetal/Docker)", onClick: () => openUpdaterModal() }
+        { id: "updater", label: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C Glance (Baremetal/Docker)", onClick: () => {
+          void openUpdaterModal();
+        } }
       ],
-      onClick: () => toggleGlanceSplitPreview()
+      onClick: () => {
+        void toggleGlanceSplitPreview();
+      }
     });
     cs.registerContextMenu?.({
       id: "glance-add-bookmark-ctx",
@@ -1483,7 +1388,9 @@ ${res.stderr}`.trim();
       label: "\u{1F9E9} \u0412\u044B\u043D\u0435\u0441\u0442\u0438 \u0432\u044B\u0434\u0435\u043B\u0435\u043D\u0438\u0435 \u0432 widgets/$include",
       group: "tools",
       fileMatches: [".yml", ".yaml"],
-      onClick: () => extractSelectionToInclude()
+      onClick: () => {
+        void extractSelectionToInclude();
+      }
     });
     if (typeof window !== "undefined" && !keydownBound) {
       keydownBound = true;
@@ -1497,16 +1404,18 @@ ${res.stderr}`.trim();
     cs.onFileSave?.((file) => {
       if (isGlanceFile(file?.path || file?.name)) {
         reloadGlancePreview();
-        validateGlanceIncludes();
+        void validateGlanceIncludes();
       }
     });
     cs.onFileOpen?.((file) => {
       if (isGlanceFile(file?.path || file?.name)) {
-        setTimeout(validateGlanceIncludes, 150);
+        setTimeout(() => {
+          void validateGlanceIncludes();
+        }, 150);
       }
     });
     registerMonacoCapabilities(cs);
-    console.log("[Glance Studio v1.0.0] Loaded.");
+    console.log("[Glance Studio v1.0.5] Loaded.");
   }
   if (typeof window !== "undefined") {
     initializePlugin();

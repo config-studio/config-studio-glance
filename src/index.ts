@@ -1,3 +1,4 @@
+import { getCS, type ConfigStudioAPI } from '@config-studio/plugin-sdk';
 import { isGlanceFile, parseGlanceIncludes, parseGlanceOutline } from './parser';
 import { openBookmarkModal, openUpdaterModal, openWidgetsModal } from './ui/modals';
 import { reloadGlancePreview, toggleGlanceSplitPreview } from './ui/previewPanel';
@@ -6,12 +7,12 @@ const PLUGIN_ID = 'glance';
 let keydownBound = false;
 
 async function validateGlanceIncludes(): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
   const editor = cs?.getEditor?.();
   const monaco = cs?.getMonaco?.();
   const model = editor?.getModel?.();
   const file = cs?.getActiveFile?.();
-  if (!editor || !monaco || !model || !file || !isGlanceFile(file.path || file.name)) return;
+  if (!cs || !editor || !monaco || !model || !file || !isGlanceFile(file.path || file.name)) return;
 
   const refs = parseGlanceIncludes(model.getValue());
   if (refs.length === 0) {
@@ -44,7 +45,7 @@ async function validateGlanceIncludes(): Promise<void> {
   monaco.editor.setModelMarkers(model, 'glance-include-linter', markers);
 }
 
-function registerMonacoCapabilities(cs: any): void {
+function registerMonacoCapabilities(cs: ConfigStudioAPI): void {
   const monaco = cs?.getMonaco?.();
   if (!monaco) return;
 
@@ -77,9 +78,9 @@ function registerMonacoCapabilities(cs: any): void {
 }
 
 async function extractSelectionToInclude(): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
   const editor = cs?.getEditor?.();
-  if (!editor) return;
+  if (!cs || !editor) return;
   const selection = editor.getSelection?.();
   const model = editor.getModel?.();
   if (!selection || !model || selection.isEmpty()) {
@@ -88,22 +89,19 @@ async function extractSelectionToInclude(): Promise<void> {
   }
 
   const blockText = model.getValueInRange(selection);
-  const promptMessage = 'Имя файла виджета (без .yml):';
-  const rawName = typeof cs.ui?.prompt === 'function'
-    ? await cs.ui.prompt({
-        title: 'Вынести виджет в файл',
-        label: promptMessage,
-        defaultValue: 'custom-widget',
-        placeholder: 'custom-widget',
-        required: true,
-        requiredMessage: 'Введите имя файла',
-        confirmText: 'Вынести',
-        cancelText: 'Отмена',
-        validate: (val: string) => /^[a-z0-9_-]+$/i.test(val.trim())
-          ? null
-          : 'Допустимы только латинские буквы, цифры, - и _'
-      })
-    : window.prompt(promptMessage, 'custom-widget');
+  const rawName = await cs.ui.prompt({
+    title: 'Вынести виджет в файл',
+    label: 'Имя файла виджета (без .yml):',
+    defaultValue: 'custom-widget',
+    placeholder: 'custom-widget',
+    required: true,
+    requiredMessage: 'Введите имя файла',
+    confirmText: 'Вынести',
+    cancelText: 'Отмена',
+    validate: (val: string) => /^[a-z0-9_-]+$/i.test(val.trim())
+      ? null
+      : 'Допустимы только латинские буквы, цифры, - и _'
+  });
   const name = rawName?.trim();
   if (!name) return;
 
@@ -121,7 +119,7 @@ async function extractSelectionToInclude(): Promise<void> {
 }
 
 export function initializePlugin(_manifest?: { id?: string; name?: string; version?: string }): void {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
   if (!cs) {
     console.warn('[Glance Studio] ConfigStudio API not found.');
     return;
@@ -140,12 +138,12 @@ export function initializePlugin(_manifest?: { id?: string; name?: string; versi
     title: 'Glance Dashboard & Smart Bookmarks Studio',
     icon: 'layout-dashboard',
     options: [
-      { id: 'preview', label: 'Glance Split Preview', isDefault: true, onClick: () => toggleGlanceSplitPreview() },
+      { id: 'preview', label: 'Glance Split Preview', isDefault: true, onClick: () => { void toggleGlanceSplitPreview(); } },
       { id: 'widgets', label: 'Каталог Community Widgets (Diff)', onClick: () => openWidgetsModal() },
       { id: 'bookmark', label: 'Добавить закладку (Alt+B)', onClick: () => openBookmarkModal() },
-      { id: 'updater', label: 'Обновить Glance (Baremetal/Docker)', onClick: () => openUpdaterModal() }
+      { id: 'updater', label: 'Обновить Glance (Baremetal/Docker)', onClick: () => { void openUpdaterModal(); } }
     ],
-    onClick: () => toggleGlanceSplitPreview()
+    onClick: () => { void toggleGlanceSplitPreview(); }
   });
 
   // 3. Context Menu Items (Any document bookmark + $include extract)
@@ -164,7 +162,7 @@ export function initializePlugin(_manifest?: { id?: string; name?: string; versi
     label: '🧩 Вынести выделение в widgets/$include',
     group: 'tools',
     fileMatches: ['.yml', '.yaml'],
-    onClick: () => extractSelectionToInclude()
+    onClick: () => { void extractSelectionToInclude(); }
   });
 
   // 4. Global Alt+B Shortcut fallback
@@ -179,20 +177,20 @@ export function initializePlugin(_manifest?: { id?: string; name?: string; versi
   }
 
   // 5. File Save & Open Lifecycle
-  cs.onFileSave?.((file: any) => {
+  cs.onFileSave?.((file) => {
     if (isGlanceFile(file?.path || file?.name)) {
       reloadGlancePreview();
-      validateGlanceIncludes();
+      void validateGlanceIncludes();
     }
   });
-  cs.onFileOpen?.((file: any) => {
+  cs.onFileOpen?.((file) => {
     if (isGlanceFile(file?.path || file?.name)) {
-      setTimeout(validateGlanceIncludes, 150);
+      setTimeout(() => { void validateGlanceIncludes(); }, 150);
     }
   });
 
   registerMonacoCapabilities(cs);
-  console.log('[Glance Studio v1.0.0] Loaded.');
+  console.log('[Glance Studio v1.0.5] Loaded.');
 }
 
 if (typeof window !== 'undefined') {

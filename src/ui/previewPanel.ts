@@ -1,3 +1,4 @@
+import { escapeHtml, getCS } from '@config-studio/plugin-sdk';
 import { openBookmarkModal, openUpdaterModal, openWidgetsModal } from './modals';
 
 const PLUGIN_ID = 'glance';
@@ -10,17 +11,14 @@ function sanitizeHttpUrl(raw: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : 'http://localhost:8080';
 }
 
-function escapeAttr(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 export async function toggleGlanceSplitPreview(): Promise<void> {
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
+  if (!cs) return;
   glancePreviewOpen = !glancePreviewOpen;
 
   try {
-    const settings = await cs.getPluginSettings?.(PLUGIN_ID);
-    if (settings?.glanceUrl) currentUrl = sanitizeHttpUrl(settings.glanceUrl);
+    const settings: Record<string, any> = (await cs.getPluginSettings?.(PLUGIN_ID)) || {};
+    if (settings.glanceUrl) currentUrl = sanitizeHttpUrl(String(settings.glanceUrl));
   } catch (_) {}
 
   cs.toggleSplitPanel({
@@ -63,7 +61,8 @@ function renderGlancePanel(container: HTMLElement): void {
 
   container.appendChild(root);
 
-  const cs = (typeof window !== 'undefined' ? (window as any).ConfigStudio : undefined) || (globalThis as any).ConfigStudio;
+  const cs = getCS();
+  if (!cs) return;
   const scrollCtrl = cs.ui.renderScrollArea(root.querySelector('#gl-p-scroll-host') as HTMLElement, {
     orientation: 'both',
     fillHeight: true,
@@ -77,7 +76,7 @@ function renderGlancePanel(container: HTMLElement): void {
     if (scrollCtrl.contentEl.parentElement) scrollCtrl.contentEl.parentElement.style.height = '100%';
     if (scrollCtrl.contentEl.parentElement?.parentElement) scrollCtrl.contentEl.parentElement.parentElement.style.height = '100%';
   });
-  scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeAttr(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
+  scrollCtrl.contentEl.innerHTML = `<iframe id="cs-glance-iframe" src="${escapeHtml(currentUrl)}" style="width: ${deviceWidth}; height: 100%;" class="rounded border border-base-border bg-slate-950 transition-all"></iframe>`;
 
   const iframe = scrollCtrl.contentEl.querySelector('#cs-glance-iframe') as HTMLIFrameElement;
 
